@@ -21,6 +21,8 @@
     "lucide-react": "^0.553.0",
     "next": "^16.0.7",
     "next-cloudinary": "^6.17.5",
+    "page-flip": "^2.0.7",
+    "pdfjs-dist": "^6.5.438",
     "react": "19.2.0",
     "react-dom": "19.2.0",
     "react-icons": "^5.5.0",

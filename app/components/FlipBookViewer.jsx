@@ -1,0 +1,1372 @@
+"use client";
+
+import { useEffect, useRef, useState, useCallback, useMemo } from "react";
+import { motion, AnimatePresence } from "framer-motion";
+import {
+    ChevronLeft,
+    ChevronRight,
+    ChevronsLeft,
+    ChevronsRight,
+    ZoomIn,
+    ZoomOut,
+    RotateCcw,
+    Maximize2,
+    Minimize2,
+    LayoutGrid,
+    Volume2,
+    VolumeX,
+    Play,
+    Pause,
+    BookOpen,
+    FileText,
+    Download,
+    Share2,
+    Keyboard,
+    Sun,
+    Moon,
+    Sparkles,
+    X,
+    Hand,
+} from "lucide-react";
+import { toast } from "sonner";
+
+/**
+ * Synthesizes a realistic, organic paper page-turn sound using the Web Audio API.
+ * Uses subtle pitch and filter variation on each flip so it never feels repetitive.
+ */
+function playPageFlipSound(audioCtxRef) {
+    try {
+        if (typeof window === "undefined") return;
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+
+        if (!audioCtxRef.current) {
+            audioCtxRef.current = new AudioCtx();
+        }
+        const ctx = audioCtxRef.current;
+        if (ctx.state === "suspended") {
+            ctx.resume();
+        }
+
+        const duration = 0.22 + Math.random() * 0.05;
+        const sampleRate = ctx.sampleRate;
+        const frameCount = Math.floor(sampleRate * duration);
+        const buffer = ctx.createBuffer(1, frameCount, sampleRate);
+        const data = buffer.getChannelData(0);
+
+        // Soft pink-ish filtered noise for natural paper fiber friction
+        let b0 = 0,
+            b1 = 0,
+            b2 = 0;
+        for (let i = 0; i < frameCount; i++) {
+            const t = i / frameCount;
+            const white = Math.random() * 2 - 1;
+            b0 = 0.997 * b0 + white * 0.029;
+            b1 = 0.985 * b1 + white * 0.032;
+            b2 = 0.95 * b2 + white * 0.048;
+            const pink = (b0 + b1 + b2 + white * 0.18) * 0.65;
+            const envelope = Math.sin(Math.PI * Math.pow(t, 0.72)) * (1 - 0.3 * t);
+            data[i] = pink * envelope * 0.34;
+        }
+
+        const noiseSource = ctx.createBufferSource();
+        noiseSource.buffer = buffer;
+
+        const pitchShift = 0.92 + Math.random() * 0.16;
+        const filter = ctx.createBiquadFilter();
+        filter.type = "bandpass";
+        filter.frequency.setValueAtTime(880 * pitchShift, ctx.currentTime);
+        filter.frequency.exponentialRampToValueAtTime(
+            2300 * pitchShift,
+            ctx.currentTime + duration * 0.55
+        );
+        filter.frequency.exponentialRampToValueAtTime(640 * pitchShift, ctx.currentTime + duration);
+        filter.Q.setValueAtTime(1.25, ctx.currentTime);
+
+        const gainNode = ctx.createGain();
+        gainNode.gain.setValueAtTime(0.01, ctx.currentTime);
+        gainNode.gain.linearRampToValueAtTime(0.35, ctx.currentTime + 0.04);
+        gainNode.gain.exponentialRampToValueAtTime(0.004, ctx.currentTime + duration);
+
+        noiseSource.connect(filter);
+        filter.connect(gainNode);
+        gainNode.connect(ctx.destination);
+
+        noiseSource.start();
+    } catch {
+        // Ignore audio context autoplay restrictions
+    }
+}
+
+const THEMES = {
+    obsidian: {
+        id: "obsidian",
+        label: "Midnight Studio",
+        stageBg: "bg-[#0b0d14]",
+        stageGradient:
+            "radial-gradient(ellipse 80% 65% at 50% 45%, rgba(219, 39, 119, 0.14) 0%, rgba(15, 23, 42, 0.55) 45%, rgba(7, 9, 14, 1) 100%)",
+        dotColor: "rgba(255, 255, 255, 0.045)",
+        dockBg: "bg-[#111420]/82 border-white/12 text-white shadow-[0_12px_40px_rgba(0,0,0,0.55)]",
+        pillBg: "bg-white/[0.07] border-white/10 text-slate-200",
+        btnHover: "hover:bg-white/12 text-slate-300 hover:text-white",
+        subText: "text-slate-400",
+        sideArrow:
+            "bg-[#111420]/70 hover:bg-pink-600 text-white border-white/15 shadow-[0_8px_30px_rgba(0,0,0,0.45)]",
+        drawerBg: "bg-[#0d1019]/96 border-white/12 text-white",
+        isLight: false,
+    },
+    atelier: {
+        id: "atelier",
+        label: "Warm Atelier",
+        stageBg: "bg-[#181310]",
+        stageGradient:
+            "radial-gradient(ellipse 80% 65% at 50% 45%, rgba(217, 119, 6, 0.14) 0%, rgba(38, 28, 22, 0.6) 48%, rgba(18, 13, 10, 1) 100%)",
+        dotColor: "rgba(253, 230, 138, 0.04)",
+        dockBg: "bg-[#221b17]/85 border-amber-200/12 text-amber-50 shadow-[0_12px_40px_rgba(0,0,0,0.6)]",
+        pillBg: "bg-amber-100/[0.07] border-amber-200/12 text-amber-100",
+        btnHover: "hover:bg-amber-200/12 text-amber-200/75 hover:text-amber-50",
+        subText: "text-amber-200/55",
+        sideArrow:
+            "bg-[#221b17]/75 hover:bg-pink-600 text-amber-50 border-amber-200/15 shadow-[0_8px_30px_rgba(0,0,0,0.5)]",
+        drawerBg: "bg-[#1b1512]/96 border-amber-200/12 text-amber-50",
+        isLight: false,
+    },
+    gallery: {
+        id: "gallery",
+        label: "Daylight Gallery",
+        stageBg: "bg-[#f1f0ec]",
+        stageGradient:
+            "radial-gradient(ellipse 80% 65% at 50% 42%, rgba(255, 255, 255, 0.95) 0%, rgba(238, 236, 230, 0.85) 55%, rgba(224, 221, 214, 1) 100%)",
+        dotColor: "rgba(15, 23, 42, 0.045)",
+        dockBg: "bg-white/85 border-black/10 text-slate-900 shadow-[0_12px_36px_rgba(15,23,42,0.12)]",
+        pillBg: "bg-slate-900/[0.05] border-slate-900/10 text-slate-700",
+        btnHover: "hover:bg-slate-900/[0.08] text-slate-600 hover:text-slate-950",
+        subText: "text-slate-500",
+        sideArrow:
+            "bg-white/85 hover:bg-pink-600 text-slate-800 hover:text-white border-black/10 shadow-[0_8px_24px_rgba(15,23,42,0.14)]",
+        drawerBg: "bg-white/96 border-slate-200 text-slate-900",
+        isLight: true,
+    },
+};
+
+export default function FlipBookViewer({
+    pages = [],
+    aspectRatio = 0.7071,
+    title = "Digital Magazine",
+    date = "",
+    pdfUrl = "",
+}) {
+    const containerRef = useRef(null);
+    const stageRef = useRef(null);
+    const bookMountRef = useRef(null);
+    const flipInstanceRef = useRef(null);
+    const audioCtxRef = useRef(null);
+    const currentPageRef = useRef(0);
+    const soundEnabledRef = useRef(true);
+    const scrubberTrackRef = useRef(null);
+
+    // Core viewer states
+    const [currentPage, setCurrentPage] = useState(0);
+    const [flipState, setFlipState] = useState("read");
+    const [viewMode, setViewMode] = useState("auto"); // 'auto' | 'spread' | 'single'
+    const [isMobileViewport, setIsMobileViewport] = useState(false);
+    const [dims, setDims] = useState({ pageWidth: 420, pageHeight: 594 });
+
+    // Zoom & Pan states
+    const [zoom, setZoom] = useState(1);
+    const [pan, setPan] = useState({ x: 0, y: 0 });
+    const [isDraggingPan, setIsDraggingPan] = useState(false);
+    const dragStartRef = useRef({ x: 0, y: 0, panX: 0, panY: 0 });
+
+    // UI / Feature states
+    const [soundEnabled, setSoundEnabled] = useState(true);
+    const [isAutoPlaying, setIsAutoPlaying] = useState(false);
+    const [showThumbnails, setShowThumbnails] = useState(false);
+    const [showShortcuts, setShowShortcuts] = useState(false);
+    const [isFullscreen, setIsFullscreen] = useState(false);
+    const [themeKey, setThemeKey] = useState("obsidian");
+    const [showCornerHint, setShowCornerHint] = useState(true);
+
+    // Quick page jump input
+    const [isEditingPage, setIsEditingPage] = useState(false);
+    const [pageInputValue, setPageInputValue] = useState("");
+
+    // Scrubber live hover thumbnail preview
+    const [hoverPreview, setHoverPreview] = useState(null); // { pageIdx, percent }
+
+    const theme = THEMES[themeKey] || THEMES.obsidian;
+    const totalPages = pages.length;
+
+    useEffect(() => {
+        currentPageRef.current = currentPage;
+    }, [currentPage]);
+
+    useEffect(() => {
+        soundEnabledRef.current = soundEnabled;
+    }, [soundEnabled]);
+
+    // Preload adjacent pages for instant, zero-flash page turns
+    useEffect(() => {
+        if (!pages.length) return;
+        const start = Math.max(0, currentPage - 2);
+        const end = Math.min(pages.length - 1, currentPage + 4);
+        for (let i = start; i <= end; i++) {
+            const preloadImg = new window.Image();
+            preloadImg.src = pages[i];
+        }
+    }, [currentPage, pages]);
+
+    // Determine whether we are rendering a 2-page spread or 1-page portrait
+    const isSpreadMode = useMemo(() => {
+        if (totalPages <= 1) return false;
+        if (viewMode === "single") return false;
+        if (viewMode === "spread") return true;
+        return !isMobileViewport;
+    }, [viewMode, isMobileViewport, totalPages]);
+
+    const isFrontCoverClosed = isSpreadMode && totalPages > 1 && currentPage === 0;
+    const isBackCoverClosed =
+        isSpreadMode && totalPages > 1 && totalPages % 2 === 0 && currentPage === totalPages - 1;
+    const isBookOpenSpread = isSpreadMode && !isFrontCoverClosed && !isBackCoverClosed;
+
+    // Measure stage and calculate optimal book dimensions with generous breathing room
+    const updateStageDimensions = useCallback(() => {
+        if (!stageRef.current) return;
+        const rect = stageRef.current.getBoundingClientRect();
+        const isSmall = rect.width < 768;
+        const horizontalPadding = isSmall ? 28 : 136;
+        const verticalPadding = isSmall ? 124 : 156;
+
+        const availW = Math.max(260, rect.width - horizontalPadding);
+        const availH = Math.max(300, rect.height - verticalPadding);
+
+        const mobile = rect.width < 820;
+        setIsMobileViewport(mobile);
+
+        const effectiveSpread =
+            totalPages > 1 && (viewMode === "spread" || (viewMode === "auto" && !mobile));
+
+        const safeRatio = aspectRatio > 0.3 && aspectRatio < 2.2 ? aspectRatio : 0.7071;
+
+        let pageH = availH;
+        let pageW = Math.floor(pageH * safeRatio);
+
+        const maxBookW = effectiveSpread ? pageW * 2 : pageW;
+        if (maxBookW > availW) {
+            pageW = Math.floor(effectiveSpread ? availW / 2 : availW);
+            pageH = Math.floor(pageW / safeRatio);
+        }
+
+        pageW = Math.max(200, pageW);
+        pageH = Math.max(260, pageH);
+
+        setDims((prev) => {
+            if (Math.abs(prev.pageWidth - pageW) < 4 && Math.abs(prev.pageHeight - pageH) < 4) {
+                return prev;
+            }
+            return { pageWidth: pageW, pageHeight: pageH };
+        });
+    }, [aspectRatio, totalPages, viewMode]);
+
+    useEffect(() => {
+        updateStageDimensions();
+        if (!stageRef.current) return;
+
+        let timeoutId = null;
+        const observer = new ResizeObserver(() => {
+            clearTimeout(timeoutId);
+            timeoutId = setTimeout(updateStageDimensions, 90);
+        });
+        observer.observe(stageRef.current);
+
+        return () => {
+            clearTimeout(timeoutId);
+            observer.disconnect();
+        };
+    }, [updateStageDimensions]);
+
+    // Initialize / Rebuild StPageFlip instance safely outside React's virtual DOM
+    useEffect(() => {
+        if (!bookMountRef.current || pages.length === 0) return;
+
+        let isCancelled = false;
+        let instance = null;
+
+        async function initFlipBook() {
+            const { PageFlip } = await import("page-flip");
+            if (isCancelled || !bookMountRef.current) return;
+
+            if (flipInstanceRef.current) {
+                try {
+                    flipInstanceRef.current.destroy();
+                } catch {
+                    // Ignore cleanup error
+                }
+                flipInstanceRef.current = null;
+            }
+
+            const host = bookMountRef.current;
+            host.innerHTML = "";
+
+            const bookEl = document.createElement("div");
+            bookEl.className = "flipbook-instance select-none";
+            host.appendChild(bookEl);
+
+            const pageElements = pages.map((pageSrc, idx) => {
+                const isFrontCover = idx === 0;
+                const isBackCover = idx === pages.length - 1 && pages.length > 1;
+                const isHardCover = isSpreadMode && (isFrontCover || isBackCover);
+
+                const itemEl = document.createElement("div");
+                itemEl.className = "stf__item overflow-hidden bg-white";
+                itemEl.dataset.density = isHardCover ? "hard" : "soft";
+
+                const inner = document.createElement("div");
+                inner.className = "relative w-full h-full bg-white select-none overflow-hidden";
+
+                // High-res Page Image
+                const img = document.createElement("img");
+                img.src = pageSrc;
+                img.alt = `${title} - Page ${idx + 1}`;
+                img.draggable = false;
+                img.loading = idx < 4 ? "eager" : "lazy";
+                img.className = "w-full h-full object-contain bg-white pointer-events-none select-none";
+                inner.appendChild(img);
+
+                // Realistic curved spine shadow & glossy paper highlight
+                const spineOverlay = document.createElement("div");
+                spineOverlay.className = "flipbook-spine-overlay absolute inset-0 pointer-events-none";
+                inner.appendChild(spineOverlay);
+
+                // Subtle glossy sheen on covers
+                if (isHardCover) {
+                    const coverSheen = document.createElement("div");
+                    coverSheen.className = "flipbook-cover-sheen absolute inset-0 pointer-events-none";
+                    inner.appendChild(coverSheen);
+                }
+
+                // Minimal editorial folio page number on inner pages
+                if (idx > 0 && !isBackCover) {
+                    const pageNumBadge = document.createElement("div");
+                    pageNumBadge.className = `absolute bottom-2.5 ${
+                        idx % 2 === 1 ? "left-3" : "right-3"
+                    } px-2 py-0.5 rounded-md bg-black/30 backdrop-blur-[3px] text-[10px] font-poppins font-medium tracking-wide text-white/90 pointer-events-none`;
+                    pageNumBadge.textContent = `${idx + 1}`;
+                    inner.appendChild(pageNumBadge);
+                }
+
+                itemEl.appendChild(inner);
+                bookEl.appendChild(itemEl);
+                return itemEl;
+            });
+
+            const startPageIndex = Math.min(currentPageRef.current, pages.length - 1);
+
+            instance = new PageFlip(bookEl, {
+                width: dims.pageWidth,
+                height: dims.pageHeight,
+                size: "fixed",
+                minWidth: 200,
+                maxWidth: 1600,
+                minHeight: 260,
+                maxHeight: 2000,
+                maxShadowOpacity: 0.7,
+                showCover: isSpreadMode,
+                mobileScrollSupport: false,
+                usePortrait: !isSpreadMode,
+                flippingTime: 720,
+                startPage: startPageIndex,
+                drawShadow: true,
+                autoSize: true,
+                showPageCorners: true,
+                swipeDistance: 28,
+                clickEventForward: true,
+                useMouseEvents: true,
+            });
+
+            instance.loadFromHTML(pageElements);
+
+            instance.on("flip", (e) => {
+                const newPage = typeof e.data === "number" ? e.data : 0;
+                setCurrentPage(newPage);
+                setShowCornerHint(false);
+                if (soundEnabledRef.current) {
+                    playPageFlipSound(audioCtxRef);
+                }
+            });
+
+            instance.on("changeState", (e) => {
+                setFlipState(e.data || "read");
+            });
+
+            flipInstanceRef.current = instance;
+        }
+
+        initFlipBook();
+
+        return () => {
+            isCancelled = true;
+            if (instance) {
+                try {
+                    instance.destroy();
+                } catch {
+                    // Ignore cleanup error
+                }
+            }
+        };
+    }, [pages, dims.pageWidth, dims.pageHeight, isSpreadMode, title]);
+
+    // Navigation helpers
+    const flipPrev = useCallback(() => {
+        if (!flipInstanceRef.current) return;
+        setShowCornerHint(false);
+        flipInstanceRef.current.flipPrev();
+    }, []);
+
+    const flipNext = useCallback(() => {
+        if (!flipInstanceRef.current) return;
+        setShowCornerHint(false);
+        flipInstanceRef.current.flipNext();
+    }, []);
+
+    const goToPage = useCallback(
+        (pageIdx) => {
+            if (!flipInstanceRef.current) return;
+            const clamped = Math.max(0, Math.min(totalPages - 1, pageIdx));
+            setShowCornerHint(false);
+            try {
+                flipInstanceRef.current.flip(clamped);
+            } catch {
+                flipInstanceRef.current.turnToPage(clamped);
+                setCurrentPage(clamped);
+            }
+        },
+        [totalPages]
+    );
+
+    // Auto-play presentation mode
+    useEffect(() => {
+        if (!isAutoPlaying || totalPages <= 1) return;
+        const interval = setInterval(() => {
+            if (!flipInstanceRef.current) return;
+            const curr = currentPageRef.current;
+            if (curr >= totalPages - 1) {
+                flipInstanceRef.current.turnToPage(0);
+                setCurrentPage(0);
+                setIsAutoPlaying(false);
+            } else {
+                flipInstanceRef.current.flipNext();
+            }
+        }, 3800);
+
+        return () => clearInterval(interval);
+    }, [isAutoPlaying, totalPages]);
+
+    // Zoom & Pan controls
+    const handleZoomIn = useCallback(() => {
+        setZoom((z) => Math.min(2.75, Number((z + 0.25).toFixed(2))));
+    }, []);
+
+    const handleZoomOut = useCallback(() => {
+        setZoom((z) => {
+            const next = Math.max(1, Number((z - 0.25).toFixed(2)));
+            if (next === 1) setPan({ x: 0, y: 0 });
+            return next;
+        });
+    }, []);
+
+    const handleZoomReset = useCallback(() => {
+        setZoom(1);
+        setPan({ x: 0, y: 0 });
+    }, []);
+
+    const handleWheelStage = useCallback((e) => {
+        if (!e.ctrlKey && !e.metaKey) return;
+        e.preventDefault();
+        if (e.deltaY < 0) {
+            setZoom((z) => Math.min(2.75, Number((z + 0.15).toFixed(2))));
+        } else {
+            setZoom((z) => {
+                const next = Math.max(1, Number((z - 0.15).toFixed(2)));
+                if (next === 1) setPan({ x: 0, y: 0 });
+                return next;
+            });
+        }
+    }, []);
+
+    const handleDoubleClickStage = useCallback(
+        (e) => {
+            // Avoid triggering zoom when double-clicking interactive controls
+            if (e.target.closest("button, a, input")) return;
+            e.preventDefault();
+            if (zoom > 1) {
+                handleZoomReset();
+            } else {
+                setZoom(1.75);
+            }
+        },
+        [zoom, handleZoomReset]
+    );
+
+    const handlePointerDownStage = useCallback(
+        (e) => {
+            if (zoom <= 1 || e.target.closest("button, a, input")) return;
+            setIsDraggingPan(true);
+            dragStartRef.current = {
+                x: e.clientX,
+                y: e.clientY,
+                panX: pan.x,
+                panY: pan.y,
+            };
+        },
+        [zoom, pan]
+    );
+
+    const handlePointerMoveStage = useCallback(
+        (e) => {
+            if (!isDraggingPan || zoom <= 1) return;
+            const dx = e.clientX - dragStartRef.current.x;
+            const dy = e.clientY - dragStartRef.current.y;
+            const maxOffset = 380 * (zoom - 1);
+            setPan({
+                x: Math.max(-maxOffset, Math.min(maxOffset, dragStartRef.current.panX + dx)),
+                y: Math.max(-maxOffset, Math.min(maxOffset, dragStartRef.current.panY + dy)),
+            });
+        },
+        [isDraggingPan, zoom]
+    );
+
+    const handlePointerUpStage = useCallback(() => {
+        setIsDraggingPan(false);
+    }, []);
+
+    // Fullscreen toggle
+    const toggleFullscreen = useCallback(async () => {
+        if (!containerRef.current) return;
+        try {
+            if (!document.fullscreenElement) {
+                await containerRef.current.requestFullscreen();
+                setIsFullscreen(true);
+            } else {
+                await document.exitFullscreen();
+                setIsFullscreen(false);
+            }
+        } catch {
+            setIsFullscreen((prev) => !prev);
+        }
+    }, []);
+
+    useEffect(() => {
+        const onFsChange = () => {
+            setIsFullscreen(Boolean(document.fullscreenElement));
+        };
+        document.addEventListener("fullscreenchange", onFsChange);
+        return () => document.removeEventListener("fullscreenchange", onFsChange);
+    }, []);
+
+    const cycleTheme = useCallback(() => {
+        const keys = ["obsidian", "atelier", "gallery"];
+        setThemeKey((prev) => keys[(keys.indexOf(prev) + 1) % keys.length]);
+    }, []);
+
+    // Keyboard shortcuts
+    useEffect(() => {
+        const handleKeyDown = (e) => {
+            if (["INPUT", "TEXTAREA"].includes(e.target?.tagName)) return;
+            if (e.key === "ArrowRight") {
+                e.preventDefault();
+                flipNext();
+            } else if (e.key === "ArrowLeft") {
+                e.preventDefault();
+                flipPrev();
+            } else if (e.key === "Home") {
+                e.preventDefault();
+                goToPage(0);
+            } else if (e.key === "End") {
+                e.preventDefault();
+                goToPage(totalPages - 1);
+            } else if (e.key === "+" || e.key === "=") {
+                e.preventDefault();
+                handleZoomIn();
+            } else if (e.key === "-") {
+                e.preventDefault();
+                handleZoomOut();
+            } else if (e.key === "0") {
+                e.preventDefault();
+                handleZoomReset();
+            } else if (e.key.toLowerCase() === "f") {
+                e.preventDefault();
+                toggleFullscreen();
+            } else if (e.key.toLowerCase() === "g") {
+                e.preventDefault();
+                setShowThumbnails((prev) => !prev);
+            } else if (e.key.toLowerCase() === "m") {
+                e.preventDefault();
+                setSoundEnabled((prev) => !prev);
+            } else if (e.key.toLowerCase() === "t") {
+                e.preventDefault();
+                cycleTheme();
+            } else if (e.key === " ") {
+                e.preventDefault();
+                setIsAutoPlaying((prev) => !prev);
+            } else if (e.key === "Escape") {
+                setShowThumbnails(false);
+                setShowShortcuts(false);
+                setIsEditingPage(false);
+            }
+        };
+
+        window.addEventListener("keydown", handleKeyDown);
+        return () => window.removeEventListener("keydown", handleKeyDown);
+    }, [
+        flipNext,
+        flipPrev,
+        goToPage,
+        totalPages,
+        handleZoomIn,
+        handleZoomOut,
+        handleZoomReset,
+        toggleFullscreen,
+        cycleTheme,
+    ]);
+
+    // Human-readable current page label
+    const pageLabel = useMemo(() => {
+        if (totalPages === 0) return "0 / 0";
+        if (!isSpreadMode) return `${currentPage + 1} / ${totalPages}`;
+        if (isFrontCoverClosed) return `Cover • 1 / ${totalPages}`;
+        if (isBackCoverClosed) return `Back • ${totalPages} / ${totalPages}`;
+        const rightPage = Math.min(totalPages, currentPage + 2);
+        if (currentPage + 1 === rightPage) return `${currentPage + 1} / ${totalPages}`;
+        return `${currentPage + 1}–${rightPage} / ${totalPages}`;
+    }, [currentPage, totalPages, isSpreadMode, isFrontCoverClosed, isBackCoverClosed]);
+
+    // Reading progress percentage
+    const progressPercent = useMemo(() => {
+        if (totalPages <= 1) return 100;
+        return Math.min(100, Math.max(0, (currentPage / (totalPages - 1)) * 100));
+    }, [currentPage, totalPages]);
+
+    // Dynamic physical 3D page-stack thickness on left and right edges (in px)
+    const { leftStackPx, rightStackPx } = useMemo(() => {
+        if (!isSpreadMode || totalPages <= 2) return { leftStackPx: 0, rightStackPx: 0 };
+        const maxThickness = Math.min(12, Math.max(4, Math.round(totalPages * 0.4)));
+        const progress = currentPage / Math.max(1, totalPages - 1);
+        return {
+            leftStackPx: isFrontCoverClosed ? 0 : Math.max(2, Math.round(progress * maxThickness)),
+            rightStackPx: isBackCoverClosed
+                ? 0
+                : Math.max(2, Math.round((1 - progress) * maxThickness)),
+        };
+    }, [isSpreadMode, totalPages, currentPage, isFrontCoverClosed, isBackCoverClosed]);
+
+    // Smoothly center closed front/back cover in 2-page spread mode
+    const closedCoverOffsetPx = useMemo(() => {
+        if (!isSpreadMode || totalPages <= 1 || flipState !== "read") return 0;
+        if (isFrontCoverClosed) return -Math.round(dims.pageWidth / 2);
+        if (isBackCoverClosed) return Math.round(dims.pageWidth / 2);
+        return 0;
+    }, [isSpreadMode, totalPages, isFrontCoverClosed, isBackCoverClosed, dims.pageWidth, flipState]);
+
+    const handleShare = async () => {
+        const shareUrl = typeof window !== "undefined" ? window.location.href : "";
+        if (navigator.share) {
+            try {
+                await navigator.share({
+                    title: `${title} | Rotaract Club of SUSL`,
+                    text: `Read "${title}" in our interactive 3D E-Magazine viewer!`,
+                    url: shareUrl,
+                });
+                return;
+            } catch {
+                // Fallback to clipboard copy
+            }
+        }
+        try {
+            await navigator.clipboard.writeText(shareUrl);
+            toast.success("Magazine link copied to clipboard!");
+        } catch {
+            toast.error("Could not copy link");
+        }
+    };
+
+    const handlePageJumpSubmit = (e) => {
+        e.preventDefault();
+        const parsed = parseInt(pageInputValue, 10);
+        if (!Number.isNaN(parsed) && parsed >= 1 && parsed <= totalPages) {
+            goToPage(parsed - 1);
+        }
+        setIsEditingPage(false);
+    };
+
+    const handleScrubberMouseMove = (e) => {
+        if (!scrubberTrackRef.current || totalPages <= 1) return;
+        const rect = scrubberTrackRef.current.getBoundingClientRect();
+        const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+        const pageIdx = Math.round(ratio * (totalPages - 1));
+        setHoverPreview({ pageIdx, percent: ratio * 100 });
+    };
+
+    const bookVisualWidth = isSpreadMode ? dims.pageWidth * 2 : dims.pageWidth;
+    const shadowWidth =
+        isFrontCoverClosed || isBackCoverClosed ? dims.pageWidth * 0.92 : bookVisualWidth * 0.96;
+
+    return (
+        <div
+            ref={containerRef}
+            className={`relative flex flex-col select-none overflow-hidden transition-colors duration-500 ${
+                isFullscreen
+                    ? "fixed inset-0 z-[9999] w-screen h-screen rounded-none"
+                    : "w-full h-[85vh] min-h-[620px] max-h-[940px] rounded-[28px] shadow-[0_24px_70px_rgba(0,0,0,0.22)] border border-black/10"
+            } ${theme.stageBg}`}
+        >
+            {/* Ambient Studio Lighting & Subtle Editorial Grid */}
+            <div
+                className="absolute inset-0 pointer-events-none transition-all duration-700"
+                style={{ background: theme.stageGradient }}
+            />
+            <div
+                className="absolute inset-0 pointer-events-none opacity-80"
+                style={{
+                    backgroundImage: `radial-gradient(${theme.dotColor} 1px, transparent 1px)`,
+                    backgroundSize: "24px 24px",
+                }}
+            />
+
+            {/* Floating Top Editorial HUD */}
+            <div className="absolute top-3.5 inset-x-3.5 sm:top-4 sm:inset-x-5 z-30 flex items-center justify-between gap-3 pointer-events-none">
+                {/* Left Issue Identity Pill */}
+                <div
+                    className={`pointer-events-auto flex items-center gap-2.5 pl-2.5 pr-4 py-1.5 rounded-2xl border backdrop-blur-xl transition-all max-w-[58%] sm:max-w-md ${theme.dockBg}`}
+                >
+                    <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-pink-500 to-rose-600 flex items-center justify-center text-white shadow-md shadow-pink-600/25 shrink-0">
+                        <BookOpen size={15} />
+                    </div>
+                    <div className="min-w-0">
+                        <h2 className="font-playfair font-bold text-xs sm:text-sm truncate leading-tight">
+                            {title}
+                        </h2>
+                        <div className={`flex items-center gap-1.5 text-[11px] font-poppins ${theme.subText}`}>
+                            <span className="text-pink-500 font-semibold">3D Edition</span>
+                            {date && (
+                                <>
+                                    <span>•</span>
+                                    <span className="truncate">
+                                        {new Date(date).toLocaleDateString("en-US", {
+                                            month: "short",
+                                            year: "numeric",
+                                        })}
+                                    </span>
+                                </>
+                            )}
+                        </div>
+                    </div>
+                </div>
+
+                {/* Right Utility Controls Pill */}
+                <div
+                    className={`pointer-events-auto flex items-center gap-0.5 sm:gap-1 p-1.5 rounded-2xl border backdrop-blur-xl transition-all ${theme.dockBg}`}
+                >
+                    {/* Spread vs Single Page Toggle */}
+                    <button
+                        type="button"
+                        onClick={() => setViewMode(isSpreadMode ? "single" : "spread")}
+                        title={isSpreadMode ? "Single Page View" : "2-Page Spread View"}
+                        className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-poppins font-medium transition-all ${theme.btnHover}`}
+                    >
+                        {isSpreadMode ? <FileText size={15} /> : <BookOpen size={15} />}
+                        <span className="hidden lg:inline">
+                            {isSpreadMode ? "Single" : "Spread"}
+                        </span>
+                    </button>
+
+                    {/* Auto-Flip Presentation Toggle */}
+                    <button
+                        type="button"
+                        onClick={() => setIsAutoPlaying((p) => !p)}
+                        title={isAutoPlaying ? "Pause Auto-Flip (Space)" : "Auto-Flip Slideshow (Space)"}
+                        className={`p-2 rounded-xl transition-all ${
+                            isAutoPlaying
+                                ? "bg-pink-600 text-white shadow-md shadow-pink-600/35"
+                                : theme.btnHover
+                        }`}
+                    >
+                        {isAutoPlaying ? <Pause size={15} /> : <Play size={15} />}
+                    </button>
+
+                    {/* Page Turn Sound Toggle */}
+                    <button
+                        type="button"
+                        onClick={() => setSoundEnabled((s) => !s)}
+                        title={soundEnabled ? "Mute Flip Sound (M)" : "Enable Flip Sound (M)"}
+                        className={`p-2 rounded-xl transition-all ${theme.btnHover}`}
+                    >
+                        {soundEnabled ? <Volume2 size={15} /> : <VolumeX size={15} />}
+                    </button>
+
+                    {/* Reading Environment Theme Switcher */}
+                    <button
+                        type="button"
+                        onClick={cycleTheme}
+                        title={`Environment: ${theme.label} (T)`}
+                        className={`p-2 rounded-xl transition-all ${theme.btnHover}`}
+                    >
+                        {themeKey === "gallery" ? (
+                            <Sun size={15} />
+                        ) : themeKey === "atelier" ? (
+                            <Sparkles size={15} />
+                        ) : (
+                            <Moon size={15} />
+                        )}
+                    </button>
+
+                    <div className="w-px h-4 bg-current opacity-15 mx-0.5 hidden sm:block" />
+
+                    {/* Share */}
+                    <button
+                        type="button"
+                        onClick={handleShare}
+                        title="Share Magazine"
+                        className={`p-2 rounded-xl transition-all ${theme.btnHover}`}
+                    >
+                        <Share2 size={15} />
+                    </button>
+
+                    {/* Download Original PDF */}
+                    {pdfUrl && (
+                        <a
+                            href={pdfUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            title="Open / Download Original PDF"
+                            className={`p-2 rounded-xl transition-all ${theme.btnHover}`}
+                        >
+                            <Download size={15} />
+                        </a>
+                    )}
+
+                    {/* Keyboard Shortcuts */}
+                    <button
+                        type="button"
+                        onClick={() => setShowShortcuts((s) => !s)}
+                        title="Keyboard Shortcuts"
+                        className={`hidden md:inline-flex p-2 rounded-xl transition-all ${
+                            showShortcuts ? "bg-pink-600 text-white" : theme.btnHover
+                        }`}
+                    >
+                        <Keyboard size={15} />
+                    </button>
+
+                    {/* Fullscreen */}
+                    <button
+                        type="button"
+                        onClick={toggleFullscreen}
+                        title={isFullscreen ? "Exit Fullscreen (F)" : "Fullscreen Mode (F)"}
+                        className={`p-2 rounded-xl transition-all ${theme.btnHover}`}
+                    >
+                        {isFullscreen ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+                    </button>
+                </div>
+            </div>
+
+            {/* Main 3D Interactive Book Stage */}
+            <div
+                ref={stageRef}
+                onWheel={handleWheelStage}
+                onDoubleClick={handleDoubleClickStage}
+                onPointerDown={handlePointerDownStage}
+                onPointerMove={handlePointerMoveStage}
+                onPointerUp={handlePointerUpStage}
+                onPointerLeave={handlePointerUpStage}
+                className={`relative flex-grow flex items-center justify-center overflow-hidden ${
+                    zoom > 1 ? (isDraggingPan ? "cursor-grabbing" : "cursor-grab") : ""
+                }`}
+            >
+                {/* Floating Left Navigation Arrow */}
+                <button
+                    type="button"
+                    onClick={flipPrev}
+                    disabled={currentPage <= 0}
+                    aria-label="Previous Page"
+                    className={`absolute left-2.5 sm:left-6 z-20 w-10 h-10 sm:w-12 sm:h-12 rounded-full border backdrop-blur-xl flex items-center justify-center transition-all duration-200 disabled:opacity-0 disabled:pointer-events-none hover:scale-110 active:scale-95 ${theme.sideArrow}`}
+                >
+                    <ChevronLeft size={22} />
+                </button>
+
+                {/* Floating Right Navigation Arrow */}
+                <button
+                    type="button"
+                    onClick={flipNext}
+                    disabled={currentPage >= totalPages - 1}
+                    aria-label="Next Page"
+                    className={`absolute right-2.5 sm:right-6 z-20 w-10 h-10 sm:w-12 sm:h-12 rounded-full border backdrop-blur-xl flex items-center justify-center transition-all duration-200 disabled:opacity-0 disabled:pointer-events-none hover:scale-110 active:scale-95 ${theme.sideArrow}`}
+                >
+                    <ChevronRight size={22} />
+                </button>
+
+                {/* Zoom Status Banner */}
+                <AnimatePresence>
+                    {zoom > 1 && (
+                        <motion.div
+                            initial={{ opacity: 0, y: -12 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            exit={{ opacity: 0, y: -12 }}
+                            className="absolute top-20 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2.5 bg-black/75 text-white px-4 py-1.5 rounded-full text-xs font-poppins backdrop-blur-xl border border-white/15 shadow-xl"
+                        >
+                            <Hand size={13} className="text-pink-400" />
+                            <span>Zoomed {Math.round(zoom * 100)}% • Drag to pan</span>
+                            <button
+                                type="button"
+                                onClick={handleZoomReset}
+                                className="text-pink-400 hover:text-pink-300 font-semibold underline ml-1"
+                            >
+                                Reset
+                            </button>
+                        </motion.div>
+                    )}
+                </AnimatePresence>
+
+                {/* Subtle Interactive Corner Flip Hint on Front Cover */}
+                <AnimatePresence>
+                    {showCornerHint && currentPage === 0 && totalPages > 1 && zoom === 1 && (
+                        <motion.div
+                            initial={{ opacity: 0, y: 10 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            exit={{ opacity: 0, y: 8 }}
+                            transition={{ delay: 0.4, duration: 0.35 }}
+                            className="absolute bottom-24 left-1/2 -translate-x-1/2 z-20 pointer-events-none"
+                        >
+                            <div className="bg-black/70 text-white/95 px-4 py-1.5 rounded-full text-xs font-poppins backdrop-blur-xl border border-white/15 shadow-xl flex items-center gap-2">
+                                <span className="relative flex h-2 w-2">
+                                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-pink-400 opacity-75" />
+                                    <span className="relative inline-flex rounded-full h-2 w-2 bg-pink-500" />
+                                </span>
+                                Drag any corner or use arrow keys to flip pages
+                            </div>
+                        </motion.div>
+                    )}
+                </AnimatePresence>
+
+                {/* 3D Magazine Wrapper (Zoom + Pan + Smooth Closed-Cover Centering) */}
+                <div
+                    className="relative flex items-center justify-center transition-transform duration-300 ease-out"
+                    style={{
+                        transform: `translate3d(${pan.x + closedCoverOffsetPx}px, ${pan.y}px, 0) scale(${zoom})`,
+                        transformOrigin: "center center",
+                    }}
+                >
+                    {/* Physical Studio Surface Contact Shadow */}
+                    <div
+                        className="absolute -bottom-6 rounded-full pointer-events-none transition-all duration-500"
+                        style={{
+                            width: shadowWidth,
+                            height: 28,
+                            left: isFrontCoverClosed
+                                ? dims.pageWidth + dims.pageWidth * 0.04
+                                : isBackCoverClosed
+                                ? dims.pageWidth * 0.04
+                                : bookVisualWidth * 0.02,
+                            background: theme.isLight
+                                ? "radial-gradient(ellipse at center, rgba(15, 23, 42, 0.28) 0%, rgba(15, 23, 42, 0.08) 55%, rgba(15, 23, 42, 0) 78%)"
+                                : "radial-gradient(ellipse at center, rgba(0, 0, 0, 0.72) 0%, rgba(0, 0, 0, 0.28) 55%, rgba(0, 0, 0, 0) 78%)",
+                            filter: "blur(6px)",
+                        }}
+                    />
+
+                    {/* Magazine Book Container */}
+                    <div
+                        className="relative rounded-[3px]"
+                        style={{
+                            width: bookVisualWidth,
+                            height: dims.pageHeight,
+                            filter: theme.isLight
+                                ? "drop-shadow(0 20px 35px rgba(15, 23, 42, 0.18))"
+                                : "drop-shadow(0 26px 48px rgba(0, 0, 0, 0.6))",
+                        }}
+                    >
+                        {/* Dynamic Physical 3D Left Page Stack Edge */}
+                        {isBookOpenSpread && leftStackPx > 0 && (
+                            <div
+                                className="flipbook-paper-stack-left absolute top-[3px] bottom-[3px] rounded-l-[2px] pointer-events-none transition-all duration-300"
+                                style={{
+                                    left: -leftStackPx,
+                                    width: leftStackPx,
+                                }}
+                            />
+                        )}
+
+                        {/* Dynamic Physical 3D Right Page Stack Edge */}
+                        {isBookOpenSpread && rightStackPx > 0 && (
+                            <div
+                                className="flipbook-paper-stack-right absolute top-[3px] bottom-[3px] rounded-r-[2px] pointer-events-none transition-all duration-300"
+                                style={{
+                                    right: -rightStackPx,
+                                    width: rightStackPx,
+                                }}
+                            />
+                        )}
+
+                        {/* Realistic Center Binding Gutter & Specular Spine Crease */}
+                        {isBookOpenSpread && (
+                            <div
+                                className="absolute top-0 bottom-0 left-1/2 -translate-x-1/2 w-8 z-20 pointer-events-none"
+                                style={{
+                                    background:
+                                        "linear-gradient(to right, rgba(0,0,0,0) 0%, rgba(0,0,0,0.16) 36%, rgba(0,0,0,0.32) 48%, rgba(255,255,255,0.18) 50%, rgba(0,0,0,0.32) 52%, rgba(0,0,0,0.16) 64%, rgba(0,0,0,0) 100%)",
+                                }}
+                            />
+                        )}
+
+                        {/* Imperative StPageFlip Mount Host */}
+                        <div
+                            ref={bookMountRef}
+                            className={`w-full h-full ${zoom > 1 ? "pointer-events-none" : ""}`}
+                        />
+                    </div>
+                </div>
+
+                {/* Slide-Up Visual Thumbnail Overview Drawer */}
+                <AnimatePresence>
+                    {showThumbnails && (
+                        <motion.div
+                            initial={{ y: "100%", opacity: 0.5 }}
+                            animate={{ y: 0, opacity: 1 }}
+                            exit={{ y: "100%", opacity: 0.5 }}
+                            transition={{ type: "spring", damping: 28, stiffness: 320 }}
+                            className={`absolute inset-x-0 bottom-0 z-40 max-h-[68%] backdrop-blur-2xl border-t flex flex-col shadow-2xl ${theme.drawerBg}`}
+                        >
+                            <div className="flex items-center justify-between px-5 py-3.5 border-b border-current/10">
+                                <div className="flex items-center gap-2.5 font-poppins text-sm font-semibold">
+                                    <LayoutGrid size={16} className="text-pink-500" />
+                                    <span>All Pages</span>
+                                    <span className="px-2 py-0.5 rounded-full bg-pink-600/15 text-pink-500 text-xs font-bold">
+                                        {totalPages}
+                                    </span>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={() => setShowThumbnails(false)}
+                                    className={`p-1.5 rounded-xl transition-colors ${theme.btnHover}`}
+                                >
+                                    <X size={18} />
+                                </button>
+                            </div>
+                            <div className="p-5 overflow-y-auto grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-4">
+                                {pages.map((thumbSrc, idx) => {
+                                    const isActive =
+                                        idx === currentPage ||
+                                        (isSpreadMode &&
+                                            currentPage > 0 &&
+                                            idx === currentPage + 1 &&
+                                            !isBackCoverClosed);
+                                    return (
+                                        <button
+                                            key={idx}
+                                            type="button"
+                                            onClick={() => {
+                                                goToPage(idx);
+                                                setShowThumbnails(false);
+                                            }}
+                                            className={`group relative flex flex-col items-center rounded-2xl p-2 transition-all ${
+                                                isActive
+                                                    ? "bg-pink-600/20 ring-2 ring-pink-500 scale-[1.03]"
+                                                    : theme.isLight
+                                                    ? "hover:bg-slate-900/5"
+                                                    : "hover:bg-white/10"
+                                            }`}
+                                        >
+                                            <div className="w-full aspect-[1/1.414] bg-white rounded-lg overflow-hidden shadow-md relative">
+                                                <img
+                                                    src={thumbSrc}
+                                                    alt={`Page ${idx + 1}`}
+                                                    loading="lazy"
+                                                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                                                />
+                                            </div>
+                                            <span
+                                                className={`mt-2 text-[11px] font-poppins font-medium ${
+                                                    isActive
+                                                        ? "text-pink-500 font-bold"
+                                                        : theme.subText
+                                                }`}
+                                            >
+                                                {idx === 0
+                                                    ? "Cover"
+                                                    : idx === totalPages - 1 && totalPages > 1
+                                                    ? "Back"
+                                                    : `Page ${idx + 1}`}
+                                            </span>
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                        </motion.div>
+                    )}
+                </AnimatePresence>
+
+                {/* Keyboard Shortcuts Modal */}
+                <AnimatePresence>
+                    {showShortcuts && (
+                        <motion.div
+                            initial={{ opacity: 0 }}
+                            animate={{ opacity: 1 }}
+                            exit={{ opacity: 0 }}
+                            className="absolute inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
+                            onClick={() => setShowShortcuts(false)}
+                        >
+                            <motion.div
+                                initial={{ scale: 0.94, opacity: 0 }}
+                                animate={{ scale: 1, opacity: 1 }}
+                                exit={{ scale: 0.94, opacity: 0 }}
+                                className="bg-[#111420] border border-white/12 text-white rounded-3xl p-6 max-w-sm w-full shadow-2xl space-y-4"
+                                onClick={(e) => e.stopPropagation()}
+                            >
+                                <div className="flex items-center justify-between border-b border-white/10 pb-3">
+                                    <div className="flex items-center gap-2">
+                                        <Keyboard size={18} className="text-pink-500" />
+                                        <h3 className="font-playfair font-bold text-lg">
+                                            Keyboard Shortcuts
+                                        </h3>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowShortcuts(false)}
+                                        className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition-colors"
+                                    >
+                                        <X size={18} />
+                                    </button>
+                                </div>
+                                <div className="space-y-2.5 text-xs font-poppins">
+                                    {[
+                                        ["← / →", "Flip Previous / Next Page"],
+                                        ["Home / End", "Jump to Cover / Back Cover"],
+                                        ["Space", "Play / Pause Auto-Flip"],
+                                        ["+ / - / 0", "Zoom In / Out / Reset"],
+                                        ["Ctrl + Scroll", "Smooth Mouse Wheel Zoom"],
+                                        ["Double-Click", "Quick Toggle Zoom"],
+                                        ["G", "Open Page Overview Grid"],
+                                        ["T", "Switch Studio Lighting Theme"],
+                                        ["M", "Mute / Unmute Paper Sound"],
+                                        ["F", "Toggle Fullscreen"],
+                                    ].map(([keyLabel, desc]) => (
+                                        <div
+                                            key={keyLabel}
+                                            className="flex items-center justify-between"
+                                        >
+                                            <span className="text-slate-300">{desc}</span>
+                                            <kbd className="px-2 py-1 bg-white/[0.07] border border-white/10 rounded-lg text-pink-400 font-mono text-[11px]">
+                                                {keyLabel}
+                                            </kbd>
+                                        </div>
+                                    ))}
+                                </div>
+                            </motion.div>
+                        </motion.div>
+                    )}
+                </AnimatePresence>
+            </div>
+
+            {/* Floating Bottom Glassmorphic Dock */}
+            <div className="absolute bottom-3.5 inset-x-3.5 sm:bottom-4 sm:inset-x-5 z-30 flex justify-center pointer-events-none">
+                <div
+                    className={`pointer-events-auto w-full max-w-4xl flex items-center justify-between gap-2 sm:gap-4 px-2.5 sm:px-4 py-2 rounded-2xl border backdrop-blur-2xl transition-all ${theme.dockBg}`}
+                >
+                    {/* Left: Page Navigation + Clickable Page-Jump Pill */}
+                    <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
+                        <button
+                            type="button"
+                            onClick={() => goToPage(0)}
+                            disabled={currentPage <= 0}
+                            title="Front Cover (Home)"
+                            className={`p-1.5 sm:p-2 rounded-xl transition-all disabled:opacity-25 disabled:pointer-events-none ${theme.btnHover}`}
+                        >
+                            <ChevronsLeft size={16} />
+                        </button>
+                        <button
+                            type="button"
+                            onClick={flipPrev}
+                            disabled={currentPage <= 0}
+                            title="Previous Page (←)"
+                            className={`p-1.5 sm:p-2 rounded-xl transition-all disabled:opacity-25 disabled:pointer-events-none ${theme.btnHover}`}
+                        >
+                            <ChevronLeft size={16} />
+                        </button>
+
+                        {/* Clickable Page Jump Input */}
+                        {isEditingPage ? (
+                            <form onSubmit={handlePageJumpSubmit} className="mx-1">
+                                <input
+                                    type="number"
+                                    min={1}
+                                    max={totalPages}
+                                    autoFocus
+                                    value={pageInputValue}
+                                    onChange={(e) => setPageInputValue(e.target.value)}
+                                    onBlur={() => setIsEditingPage(false)}
+                                    placeholder={`${currentPage + 1}`}
+                                    className="w-16 px-2 py-1 text-center text-xs font-poppins font-semibold rounded-lg bg-pink-600/20 border border-pink-500 text-current outline-none"
+                                />
+                            </form>
+                        ) : (
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setPageInputValue(String(currentPage + 1));
+                                    setIsEditingPage(true);
+                                }}
+                                title="Click to jump to a specific page"
+                                className={`mx-0.5 px-2.5 py-1 rounded-xl border text-xs font-poppins font-semibold whitespace-nowrap transition-colors hover:border-pink-500/60 ${theme.pillBg}`}
+                            >
+                                {pageLabel}
+                            </button>
+                        )}
+
+                        <button
+                            type="button"
+                            onClick={flipNext}
+                            disabled={currentPage >= totalPages - 1}
+                            title="Next Page (→)"
+                            className={`p-1.5 sm:p-2 rounded-xl transition-all disabled:opacity-25 disabled:pointer-events-none ${theme.btnHover}`}
+                        >
+                            <ChevronRight size={16} />
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => goToPage(totalPages - 1)}
+                            disabled={currentPage >= totalPages - 1}
+                            title="Back Cover (End)"
+                            className={`p-1.5 sm:p-2 rounded-xl transition-all disabled:opacity-25 disabled:pointer-events-none ${theme.btnHover}`}
+                        >
+                            <ChevronsRight size={16} />
+                        </button>
+                    </div>
+
+                    {/* Center: Interactive Timeline Scrubber with Live Hover Thumbnail Preview */}
+                    <div
+                        ref={scrubberTrackRef}
+                        onMouseMove={handleScrubberMouseMove}
+                        onMouseLeave={() => setHoverPreview(null)}
+                        className="relative flex-1 hidden md:flex items-center px-2 py-2"
+                    >
+                        {/* Live Floating Thumbnail Preview on Hover */}
+                        <AnimatePresence>
+                            {hoverPreview && pages[hoverPreview.pageIdx] && (
+                                <motion.div
+                                    initial={{ opacity: 0, y: 6, scale: 0.92 }}
+                                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                                    exit={{ opacity: 0, y: 4, scale: 0.92 }}
+                                    transition={{ duration: 0.14 }}
+                                    className="absolute bottom-full mb-3.5 -translate-x-1/2 pointer-events-none z-50"
+                                    style={{
+                                        left: `${Math.max(10, Math.min(90, hoverPreview.percent))}%`,
+                                    }}
+                                >
+                                    <div className="bg-[#0e111b]/95 border border-white/15 rounded-xl p-1.5 shadow-2xl backdrop-blur-xl flex flex-col items-center">
+                                        <div className="w-20 aspect-[1/1.414] bg-white rounded-md overflow-hidden shadow-inner">
+                                            <img
+                                                src={pages[hoverPreview.pageIdx]}
+                                                alt={`Preview Page ${hoverPreview.pageIdx + 1}`}
+                                                className="w-full h-full object-cover"
+                                            />
+                                        </div>
+                                        <span className="mt-1 text-[10px] font-poppins font-semibold text-white/90">
+                                            {hoverPreview.pageIdx === 0
+                                                ? "Cover"
+                                                : hoverPreview.pageIdx === totalPages - 1
+                                                ? "Back Cover"
+                                                : `Page ${hoverPreview.pageIdx + 1}`}
+                                        </span>
+                                    </div>
+                                </motion.div>
+                            )}
+                        </AnimatePresence>
+
+                        {/* Track Background & Active Fill */}
+                        <div className="relative w-full h-1.5 rounded-full bg-current/15 overflow-hidden">
+                            <div
+                                className="absolute inset-y-0 left-0 bg-gradient-to-r from-pink-500 to-rose-500 rounded-full transition-all duration-200"
+                                style={{ width: `${progressPercent}%` }}
+                            />
+                        </div>
+
+                        <input
+                            type="range"
+                            aria-label="Scrub through magazine pages"
+                            min={0}
+                            max={Math.max(0, totalPages - 1)}
+                            value={currentPage}
+                            onChange={(e) => goToPage(Number(e.target.value))}
+                            className="flipbook-scrubber absolute inset-x-2 w-[calc(100%-1rem)] h-5 opacity-100 cursor-pointer"
+                        />
+                    </div>
+
+                    {/* Right: Zoom Controls + Pages Grid Trigger */}
+                    <div className="flex items-center gap-1.5 shrink-0">
+                        <div
+                            className={`hidden sm:flex items-center rounded-xl p-0.5 border ${theme.pillBg}`}
+                        >
+                            <button
+                                type="button"
+                                onClick={handleZoomOut}
+                                disabled={zoom <= 1}
+                                title="Zoom Out (-)"
+                                className={`p-1.5 rounded-lg transition-all disabled:opacity-25 ${theme.btnHover}`}
+                            >
+                                <ZoomOut size={14} />
+                            </button>
+                            <button
+                                type="button"
+                                onClick={handleZoomReset}
+                                title="Reset Zoom (0)"
+                                className="px-1.5 text-[11px] font-poppins font-semibold min-w-[42px] text-center hover:text-pink-500 transition-colors"
+                            >
+                                {Math.round(zoom * 100)}%
+                            </button>
+                            <button
+                                type="button"
+                                onClick={handleZoomIn}
+                                disabled={zoom >= 2.75}
+                                title="Zoom In (+)"
+                                className={`p-1.5 rounded-lg transition-all disabled:opacity-25 ${theme.btnHover}`}
+                            >
+                                <ZoomIn size={14} />
+                            </button>
+                            {zoom > 1 && (
+                                <button
+                                    type="button"
+                                    onClick={handleZoomReset}
+                                    title="Reset Zoom"
+                                    className={`p-1.5 rounded-lg transition-all ${theme.btnHover}`}
+                                >
+                                    <RotateCcw size={13} />
+                                </button>
+                            )}
+                        </div>
+
+                        <button
+                            type="button"
+                            onClick={() => setShowThumbnails((prev) => !prev)}
+                            title="Toggle Page Overview (G)"
+                            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-poppins font-semibold transition-all ${
+                                showThumbnails
+                                    ? "bg-pink-600 text-white shadow-lg shadow-pink-600/35"
+                                    : "bg-pink-600/15 text-pink-500 hover:bg-pink-600 hover:text-white border border-pink-500/30"
+                            }`}
+                        >
+                            <LayoutGrid size={14} />
+                            <span className="hidden xs:inline sm:inline">Pages</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            {/* Ultra-Thin Reading Progress Hairline at Very Bottom */}
+            <div className="absolute bottom-0 inset-x-0 h-[2.5px] bg-current/10 z-30 pointer-events-none">
+                <div
+                    className="h-full bg-gradient-to-r from-pink-500 via-rose-500 to-fuchsia-500 transition-all duration-300"
+                    style={{ width: `${progressPercent}%` }}
+                />
+            </div>
+        </div>
+    );
+}

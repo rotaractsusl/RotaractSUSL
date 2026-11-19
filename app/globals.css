@@ -30,3 +30,125 @@ body {
     transform: translateY(110vh) translateX(20px);
   }
 }
+
+/* 3D Magazine FlipBook Enhancements */
+.stf__wrapper {
+  position: relative;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.stf__block {
+  perspective: 2800px !important;
+  transform-style: preserve-3d;
+}
+
+.stf__item {
+  background-color: #ffffff;
+  border-radius: 2px;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.14);
+}
+
+/* Realistic glossy magazine paper curvature + center binding gutter shadow (Left page) */
+.stf__item.--left .flipbook-spine-overlay {
+  background: linear-gradient(
+    to left,
+    rgba(0, 0, 0, 0.34) 0%,
+    rgba(0, 0, 0, 0.16) 2.5%,
+    rgba(0, 0, 0, 0.05) 6%,
+    rgba(255, 255, 255, 0.14) 10%,
+    rgba(255, 255, 255, 0.04) 16%,
+    rgba(0, 0, 0, 0) 24%
+  );
+  box-shadow:
+    inset 1px 0 0 rgba(255, 255, 255, 0.5),
+    inset 0 1px 0 rgba(255, 255, 255, 0.35),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.08);
+}
+
+/* Realistic glossy magazine paper curvature + center binding gutter shadow (Right page) */
+.stf__item.--right .flipbook-spine-overlay {
+  background: linear-gradient(
+    to right,
+    rgba(0, 0, 0, 0.34) 0%,
+    rgba(0, 0, 0, 0.16) 2.5%,
+    rgba(0, 0, 0, 0.05) 6%,
+    rgba(255, 255, 255, 0.14) 10%,
+    rgba(255, 255, 255, 0.04) 16%,
+    rgba(0, 0, 0, 0) 24%
+  );
+  box-shadow:
+    inset -1px 0 0 rgba(255, 255, 255, 0.5),
+    inset 0 1px 0 rgba(255, 255, 255, 0.35),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.08);
+}
+
+/* Front & Back Cover glossy edge & subtle specular sheen */
+.stf__item[data-density="hard"] .flipbook-cover-sheen {
+  background: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.18) 0%,
+    rgba(255, 255, 255, 0.03) 35%,
+    rgba(0, 0, 0, 0) 55%,
+    rgba(0, 0, 0, 0.08) 100%
+  );
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.2),
+    inset 2px 0 6px rgba(0, 0, 0, 0.18);
+}
+
+/* Layered paper edges for realistic physical page stack thickness */
+.flipbook-paper-stack-left {
+  background: repeating-linear-gradient(
+    to right,
+    #f1f5f9 0px,
+    #cbd5e1 1px,
+    #ffffff 2px
+  );
+  box-shadow: -3px 4px 10px rgba(0, 0, 0, 0.35);
+}
+
+.flipbook-paper-stack-right {
+  background: repeating-linear-gradient(
+    to left,
+    #f1f5f9 0px,
+    #cbd5e1 1px,
+    #ffffff 2px
+  );
+  box-shadow: 3px 4px 10px rgba(0, 0, 0, 0.35);
+}
+
+/* Custom sleek range slider for flipbook scrubber */
+.flipbook-scrubber {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+}
+
+.flipbook-scrubber::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background: #ec4899;
+  border: 2px solid #ffffff;
+  box-shadow: 0 0 12px rgba(236, 72, 153, 0.7);
+  cursor: pointer;
+  transition: transform 0.15s ease;
+}
+
+.flipbook-scrubber::-webkit-slider-thumb:hover {
+  transform: scale(1.25);
+}
+
+.flipbook-scrubber::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background: #ec4899;
+  border: 2px solid #ffffff;
+  box-shadow: 0 0 12px rgba(236, 72, 153, 0.7);
+  cursor: pointer;
+  transition: transform 0.15s ease;
+}

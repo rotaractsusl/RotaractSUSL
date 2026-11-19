@@ -8,10 +8,23 @@ import { Loader2, AlertCircle, CheckCircle, Info } from 'lucide-react';
 import MotionWrapper from '../components/MotionWrapper';
 import { useAuth } from '../contexts/AuthContext';
 
-import { signInWithEmailAndPassword, setPersistence, browserLocalPersistence, sendEmailVerification } from "firebase/auth";
+import {
+    signInWithEmailAndPassword,
+    signInWithPopup,
+    GoogleAuthProvider,
+    setPersistence,
+    browserLocalPersistence,
+    sendEmailVerification
+} from "firebase/auth";
 import { doc, getDoc, setDoc, deleteDoc } from "firebase/firestore";
 import { auth, db } from "@/lib/firebase";
 import { useRouter, useSearchParams } from "next/navigation";
+import {
+    AUTHORIZED_DRIVE_EMAIL,
+    createAuthorizedDriveGoogleProvider,
+    storeDriveSession,
+    clearDriveSession
+} from "@/lib/googleDriveAuth";
 
 function LoginContent() {
     const router = useRouter();
@@ -26,6 +39,7 @@ function LoginContent() {
     const [success, setSuccess] = useState("");
     const [notice, setNotice] = useState("");
     const [loading, setLoading] = useState(false);
+    const [googleLoading, setGoogleLoading] = useState(false);
     const [showResendLink, setShowResendLink] = useState(false);
     const [resendLoading, setResendLoading] = useState(false);
 
@@ -140,6 +154,69 @@ function LoginContent() {
             }
         } finally {
             setLoading(false);
+        }
+    };
+
+    const handleClubGoogleDriveLogin = async () => {
+        setGoogleLoading(true);
+        setError("");
+        setSuccess("");
+        setNotice("");
+        setShowResendLink(false);
+
+        try {
+            await setPersistence(auth, browserLocalPersistence);
+            const provider = createAuthorizedDriveGoogleProvider();
+            const result = await signInWithPopup(auth, provider);
+            const loggedInUser = result.user;
+            const signedEmail = (loggedInUser.email || "").toLowerCase();
+
+            if (signedEmail !== AUTHORIZED_DRIVE_EMAIL) {
+                clearDriveSession();
+                await auth.signOut();
+                setError(
+                    `Access restricted: "${signedEmail}" is not authorized for this login. Please sign in with ${AUTHORIZED_DRIVE_EMAIL}.`
+                );
+                return;
+            }
+
+            const credential = GoogleAuthProvider.credentialFromResult(result);
+            if (credential?.accessToken) {
+                storeDriveSession(credential.accessToken, signedEmail);
+            }
+
+            const adminSnap = await getDoc(doc(db, "admins", loggedInUser.uid));
+            if (adminSnap.exists()) {
+                router.push("/admin/magazines");
+                return;
+            }
+
+            const execSnap = await getDoc(doc(db, "executiveCommittee", loggedInUser.uid));
+            if (execSnap.exists()) {
+                router.push("/admin");
+                return;
+            }
+
+            const userSnap = await getDoc(doc(db, "users", loggedInUser.uid));
+            if (userSnap.exists()) {
+                router.push("/profile");
+                return;
+            }
+
+            setError(
+                `Signed in as ${AUTHORIZED_DRIVE_EMAIL} (Google Drive connected), but this UID (${loggedInUser.uid}) is not registered in the "admins" Firestore collection yet.`
+            );
+        } catch (err) {
+            console.error("Club Google Drive login error:", err);
+            if (err.code === "auth/popup-closed-by-user") {
+                setError("Google sign-in popup was closed before completing.");
+            } else if (err.code === "auth/account-exists-with-different-credential") {
+                setError("An account already exists with this email using a different sign-in method.");
+            } else {
+                setError(err.message || "Google sign-in failed. Please try again.");
+            }
+        } finally {
+            setGoogleLoading(false);
         }
     };
 
@@ -259,6 +336,38 @@ function LoginContent() {
                             </p>
                         </div>
                     </form>
+
+                    {/* Special Official Club Account Login with Google Drive Access */}
+                    <div className="mt-10 pt-8 border-t border-gray-200">
+                        <div className="bg-gray-50 border border-gray-200 rounded-2xl p-5 flex flex-col sm:flex-row items-center justify-between gap-4">
+                            <div className="text-center sm:text-left">
+                                <p className="font-poppins font-semibold text-sm text-gray-900">
+                                    Official Club Account &amp; Google Drive Access
+                                </p>
+                                <p className="font-poppins text-xs text-gray-500 mt-0.5">
+                                    Restricted to <span className="font-mono text-pink-600 font-semibold">{AUTHORIZED_DRIVE_EMAIL}</span> for Magazine PDF Drive uploads.
+                                </p>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={handleClubGoogleDriveLogin}
+                                disabled={googleLoading || loading}
+                                className="shrink-0 bg-white border border-gray-300 hover:border-pink-500 hover:bg-pink-50/40 text-gray-800 px-5 py-2.5 rounded-xl font-poppins font-semibold text-sm shadow-sm transition-all flex items-center gap-2.5 disabled:opacity-60 disabled:cursor-not-allowed"
+                            >
+                                {googleLoading ? (
+                                    <Loader2 className="animate-spin text-pink-600" size={18} />
+                                ) : (
+                                    <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+                                        <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z" />
+                                        <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z" />
+                                        <path fill="#FBBC05" d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z" />
+                                        <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z" />
+                                    </svg>
+                                )}
+                                <span>{googleLoading ? "Connecting..." : "Sign in with Google + Drive"}</span>
+                            </button>
+                        </div>
+                    </div>
                 </MotionWrapper>
             </main>
 
