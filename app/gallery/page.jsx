@@ -34,11 +34,11 @@ export default function Gallery() {
         try {
             setLoading(true);
 
-            // 1. Fetch Cloudinary Images
-            const cloudinaryPromise = fetch('/api/gallery', {
+            // 1. Fetch R2 Gallery Images
+            const r2Promise = fetch('/api/gallery', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ expression: 'asset_folder="Gallery"' })
+                body: JSON.stringify({ folder: "Gallery" })
             }).then(res => res.ok ? res.json() : { images: [] });
 
             // 2. Fetch Featured Project Images from Firestore
@@ -61,10 +61,10 @@ export default function Gallery() {
                 return featuredImages.sort((a, b) => b.date - a.date);
             });
 
-            const [cloudinaryData, projectImages] = await Promise.all([cloudinaryPromise, firestorePromise]);
+            const [r2Data, projectImages] = await Promise.all([r2Promise, firestorePromise]);
 
-            // Merge: Project images (latest) first, then existing Cloudinary images
-            const allImages = [...projectImages, ...(cloudinaryData.images || [])];
+            // Merge: Project images (latest) first, then existing R2 Gallery images
+            const allImages = [...projectImages, ...(r2Data.images || [])];
 
             setGalleryImages(allImages);
 
@@ -172,6 +172,7 @@ export default function Gallery() {
                                     <Image
                                         src={item.src}
                                         alt={item.alt}
+                                        unoptimized
                                         fill
                                         className="object-cover transition-transform duration-500 group-hover:scale-110"
                                         sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"

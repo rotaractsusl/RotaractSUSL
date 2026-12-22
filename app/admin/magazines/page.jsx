@@ -46,9 +46,7 @@ import { createPortal } from "react-dom";
 import Link from "next/link";
 import { toast } from "sonner";
 import { confirmToast } from "@/lib/confirmToast";
-
-const CLOUDINARY_UPLOAD_URL = "https://api.cloudinary.com/v1_1/dvqoiqzxe/image/upload";
-const CLOUDINARY_UPLOAD_PRESET = "projects";
+import { uploadFileToR2 } from "@/lib/mediaUrl";
 
 export default function MagazineManagement() {
     // Data States
@@ -218,28 +216,14 @@ export default function MagazineManagement() {
         setIsModalOpen(true);
     };
 
-    // Upload a File or Blob to Cloudinary
-    const uploadImageToCloudinary = async (fileOrBlob, folder = "Magazines") => {
-        const formDataUpload = new FormData();
-        formDataUpload.append("file", fileOrBlob);
-        formDataUpload.append("upload_preset", CLOUDINARY_UPLOAD_PRESET);
-        formDataUpload.append("folder", folder);
-
-        const res = await fetch(CLOUDINARY_UPLOAD_URL, {
-            method: "POST",
-            body: formDataUpload,
-        });
-
-        const data = await res.json();
-        if (data.secure_url) {
-            return data.secure_url;
-        } else {
-            throw new Error(data.error?.message || "Image upload failed");
-        }
+    // Upload a File or Blob to Cloudflare R2
+    const uploadImageToR2 = async (fileOrBlob, folder = "Magazines", fileName) => {
+        const { url } = await uploadFileToR2(fileOrBlob, { folder, fileName });
+        return url;
     };
 
-    // Upload an array of rendered page Data URLs to Cloudinary in parallel batches
-    const uploadRenderedPagesToCloudinary = async (pageDataUrls, startPct = 40, endPct = 85) => {
+    // Upload an array of rendered page Data URLs to Cloudflare R2 in parallel batches
+    const uploadRenderedPagesToR2 = async (pageDataUrls, startPct = 40, endPct = 85) => {
         const uploadedUrls = new Array(pageDataUrls.length);
         const concurrency = 3;
         let completed = 0;
@@ -250,7 +234,11 @@ export default function MagazineManagement() {
                 batch.map(async (dataUrl, batchIdx) => {
                     const pageIndex = i + batchIdx;
                     const blob = dataUrlToBlob(dataUrl);
-                    const url = await uploadImageToCloudinary(blob, "Magazines/Pages");
+                    const url = await uploadImageToR2(
+                        blob,
+                        "Magazines/Pages",
+                        `page-${pageIndex + 1}.jpg`
+                    );
                     uploadedUrls[pageIndex] = url;
                     completed++;
                     const pct = Math.round(
@@ -367,7 +355,7 @@ export default function MagazineManagement() {
                 });
 
                 pageAspectRatio = rendered.aspectRatio || 0.7071;
-                uploadedPages = await uploadRenderedPagesToCloudinary(rendered.pages, 40, 82);
+                uploadedPages = await uploadRenderedPagesToR2(rendered.pages, 40, 82);
 
                 if (!selectedCoverFile && !editingId && uploadedPages.length > 0) {
                     coverUrl = uploadedPages[0];
@@ -393,7 +381,7 @@ export default function MagazineManagement() {
             if (selectedCoverFile) {
                 setUploadProgress(94);
                 setUploadMessage("Uploading cover image...");
-                coverUrl = await uploadImageToCloudinary(selectedCoverFile, "Magazines");
+                coverUrl = await uploadImageToR2(selectedCoverFile, "Magazines");
             }
 
             setUploadProgress(99);

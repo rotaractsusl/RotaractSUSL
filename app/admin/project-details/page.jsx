@@ -11,9 +11,7 @@ import {
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { toast } from "sonner";
-
-const CLOUDINARY_UPLOAD_URL = "https://api.cloudinary.com/v1_1/dvqoiqzxe/image/upload";
-const CLOUDINARY_UPLOAD_PRESET = "projects";
+import { uploadFileToR2 } from "@/lib/mediaUrl";
 
 const TABS = [
     { id: "overview", label: "Overview", icon: LayoutGrid },
@@ -171,24 +169,10 @@ export default function ProjectDetailsManagement() {
             name.toLowerCase().trim().replace(/[^a-z0-9\s-]/g, "").replace(/\s+/g, "-");
 
         const folderName = sanitizeFolderName(formData.title || "project");
-        const formDataUpload = new FormData();
-        formDataUpload.append("file", file);
-        // We pass the folder path to our internal API
-        formDataUpload.append("folder", `Projects/${folderName}${folderSubpath}`);
-
-        // Call our internal API route instead of direct Cloudinary URL
-        const res = await fetch("/api/upload", {
-            method: "POST",
-            body: formDataUpload,
+        const { url } = await uploadFileToR2(file, {
+            folder: `Projects/${folderName}${folderSubpath}`,
         });
-
-        if (!res.ok) {
-            const err = await res.json();
-            throw new Error(err.error || "Upload failed");
-        }
-
-        const data = await res.json();
-        if (data.secure_url) return data.secure_url;
+        if (url) return url;
         throw new Error("Upload failed: No URL returned");
     };
 

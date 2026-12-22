@@ -10,12 +10,9 @@ import {
     Backpack, Book, PenTool, Pencil, ShoppingBag, Droplet, Shirt, Footprints, Notebook
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { CldUploadWidget } from 'next-cloudinary';
 import Navbar from '../components/Navbar';
 import Footer from '../components/Footer';
-
-const CLOUDINARY_UPLOAD_URL = process.env.NEXT_PUBLIC_CLOUDINARY_UPLOAD_URL || "https://api.cloudinary.com/v1_1/dvqoiqzxe/image/upload";
-const CLOUDINARY_UPLOAD_PRESET = process.env.NEXT_PUBLIC_CLOUDINARY_UPLOAD_PRESET || "donations";
+import { uploadFileToR2 } from '@/lib/mediaUrl';
 
 const ITEM_ICONS = {
     notebooks: <Notebook size={32} className="text-blue-500" />,
@@ -275,20 +272,10 @@ export default function ReliefRequestsPage() {
 
         setUploadingSlip(true);
         try {
-            const formData = new FormData();
-            formData.append("file", file);
-            formData.append("upload_preset", CLOUDINARY_UPLOAD_PRESET);
-            formData.append("folder", "Donations/Slips");
+            const { url } = await uploadFileToR2(file, { folder: "Donations/Slips" });
 
-            const res = await fetch(CLOUDINARY_UPLOAD_URL, {
-                method: "POST",
-                body: formData,
-            });
-
-            const data = await res.json();
-
-            if (data.secure_url) {
-                setDonationForm(prev => ({ ...prev, paymentSlip: data.secure_url }));
+            if (url) {
+                setDonationForm(prev => ({ ...prev, paymentSlip: url }));
                 toast.success("Payment slip uploaded successfully!");
             } else {
                 throw new Error("Upload failed");

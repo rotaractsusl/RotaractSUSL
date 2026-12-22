@@ -1,51 +1,60 @@
 import { NextResponse } from "next/server";
-import { v2 as cloudinary } from "cloudinary";
+import { isR2Configured, listR2Images, R2ValidationError } from "@/lib/r2";
 
-// Configure Cloudinary
-cloudinary.config({
-  cloud_name: process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME,
-  api_key: process.env.CLOUDINARY_API_KEY,
-  api_secret: process.env.CLOUDINARY_API_SECRET,
-});
-function mapImages(resources: any[]) {
-  return resources.map((img: any) => ({
-    url: img.secure_url,
-    publicId: img.public_id,
-    width: img.width,
-    height: img.height,
-  }));
+function resolveFolderFromBody(body: Record<string, unknown>): string {
+  if (typeof body.folder === "string" && body.folder.trim()) {
+    return body.folder.trim();
+  }
+  if (typeof body.expression === "string") {
+    const match = body.expression.match(/(?:asset_folder|folder)\s*=\s*"([^"]+)"/i);
+    if (match?.[1]) {
+      return match[1].trim();
+    }
+  }
+  return "Gallery";
 }
+
 export async function GET() {
+  if (!isR2Configured()) {
+    return NextResponse.json({ images: [], configured: false });
+  }
+
   try {
-    const result = await cloudinary.api.resources_by_tag(
-      "gallery", // Change 'gallery' to your tag name
-      {
-        max_results: 500,
-        resource_type: "image",
-      }
-    );
-    return NextResponse.json({ images: mapImages(result.resources) });
-  } catch (error: any) {
+    const images = await listR2Images({ prefix: "Gallery", maxKeys: 500 });
+    return NextResponse.json({ images });
+  } catch (error: unknown) {
+    if (error instanceof R2ValidationError) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
+    }
+    const message = error instanceof Error ? error.message : "Unknown error";
+    console.error("Gallery GET error:", error);
     return NextResponse.json(
-      { error: "Failed to fetch images", details: error.message },
+      { error: "Failed to fetch images", details: message },
       { status: 500 }
     );
   }
 }
+
 export async function POST(request: Request) {
+  if (!isR2Configured()) {
+    return NextResponse.json({ images: [], configured: false });
+  }
+
   try {
-    const body = await request.json();
-    const folder = body.folder || "Gallery";
-    const max_results = body.max_results || 500;
-    // Fetch all images from Gallery and its subfolders
-    const result = await cloudinary.search
-      .expression(`folder="${folder}" OR folder="${folder}/*"`)
-      .max_results(max_results)
-      .execute();
-    return NextResponse.json({ images: mapImages(result.resources) });
-  } catch (error: any) {
+    const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+    const folder = resolveFolderFromBody(body);
+    const maxResults = Number(body.max_results) || 500;
+
+    const images = await listR2Images({ prefix: folder, maxKeys: maxResults });
+    return NextResponse.json({ images });
+  } catch (error: unknown) {
+    if (error instanceof R2ValidationError) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
+    }
+    const message = error instanceof Error ? error.message : "Unknown error";
+    console.error("Gallery POST error:", error);
     return NextResponse.json(
-      { error: "Failed to fetch images", details: error.message },
+      { error: "Failed to fetch images", details: message },
       { status: 500 }
     );
   }

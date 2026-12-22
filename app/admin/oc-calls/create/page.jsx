@@ -7,6 +7,7 @@ import { Loader2, PlusCircle, ArrowLeft, Trash2, Plus, Share2, Users, X, UploadC
 import { toast } from "sonner";
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
+import { uploadFileToR2 } from "@/lib/mediaUrl";
 
 export default function CreateOCCall() {
     const router = useRouter();
@@ -36,16 +37,9 @@ export default function CreateOCCall() {
         if (!file) return;
         setUploadingImage(true);
         try {
-            const formData = new FormData();
-            formData.append("file", file);
-            formData.append("upload_preset", "projects");
-            const res = await fetch("https://api.cloudinary.com/v1_1/dvqoiqzxe/image/upload", {
-                method: "POST",
-                body: formData
-            });
-            const data = await res.json();
-            if (data.secure_url) {
-                setImageUrl(data.secure_url);
+            const { url } = await uploadFileToR2(file, { folder: "OCCalls" });
+            if (url) {
+                setImageUrl(url);
                 toast.success("Event poster uploaded successfully!");
             } else {
                 toast.error("Failed to upload image.");

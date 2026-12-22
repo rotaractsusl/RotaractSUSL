@@ -14,6 +14,7 @@ import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { confirmToast } from "@/lib/confirmToast";
 import Link from 'next/link';
+import { uploadFileToR2 } from "@/lib/mediaUrl";
 
 export default function ManageOCCalls() {
     const { user, isAdmin } = useAuth();
@@ -375,16 +376,9 @@ export default function ManageOCCalls() {
         if (!file) return;
         setUploadingPublishImage(true);
         try {
-            const formData = new FormData();
-            formData.append("file", file);
-            formData.append("upload_preset", "projects");
-            const res = await fetch("https://api.cloudinary.com/v1_1/dvqoiqzxe/image/upload", {
-                method: "POST",
-                body: formData
-            });
-            const data = await res.json();
-            if (data.secure_url) {
-                setPublishImageUrl(data.secure_url);
+            const { url } = await uploadFileToR2(file, { folder: "OCCalls" });
+            if (url) {
+                setPublishImageUrl(url);
                 toast.success("Event poster uploaded successfully!");
             } else {
                 toast.error("Failed to upload image.");

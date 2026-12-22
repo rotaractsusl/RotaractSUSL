@@ -29,9 +29,7 @@ import {
     awardOcOrganizerStars, awardOcMemberStars,
     STAR_RULES
 } from '@/lib/stars';
-
-const CLOUDINARY_UPLOAD_URL = "https://api.cloudinary.com/v1_1/dvqoiqzxe/image/upload";
-const CLOUDINARY_UPLOAD_PRESET = "projects";
+import { uploadFileToR2 } from '@/lib/mediaUrl';
 
 // --- TYPES & INTERFACES ---
 interface UserProfile {
@@ -529,18 +527,11 @@ function ProfileContent() {
                     name.toLowerCase().trim().replace(/[^a-z0-9\s-]/g, "").replace(/\s+/g, "-");
                 const folderName = sanitizeFolderName(editingEventData.title || "project");
 
-                const formData = new FormData();
-                formData.append("file", editCoverFile);
-                formData.append("upload_preset", CLOUDINARY_UPLOAD_PRESET);
-                formData.append("folder", `Projects/${folderName}`);
-
-                const res = await fetch(CLOUDINARY_UPLOAD_URL, {
-                    method: "POST",
-                    body: formData,
+                const { url } = await uploadFileToR2(editCoverFile, {
+                    folder: `Projects/${folderName}`,
                 });
-                const data = await res.json();
-                if (data.secure_url) {
-                    finalImageUrl = data.secure_url;
+                if (url) {
+                    finalImageUrl = url;
                 }
             }
 
@@ -602,24 +593,17 @@ function ProfileContent() {
         try {
             let finalImageUrl = startProjectData.imageUrl.trim();
 
-            // Upload cover image to Cloudinary if a file was selected
+            // Upload cover image to Cloudflare R2 if a file was selected
             if (startCoverFile) {
                 const sanitizeFolderName = (name: string) =>
                     name.toLowerCase().trim().replace(/[^a-z0-9\s-]/g, "").replace(/\s+/g, "-");
                 const folderName = sanitizeFolderName(startProjectData.title || "project");
 
-                const formData = new FormData();
-                formData.append("file", startCoverFile);
-                formData.append("upload_preset", CLOUDINARY_UPLOAD_PRESET);
-                formData.append("folder", `Projects/${folderName}`);
-
-                const res = await fetch(CLOUDINARY_UPLOAD_URL, {
-                    method: "POST",
-                    body: formData,
+                const { url } = await uploadFileToR2(startCoverFile, {
+                    folder: `Projects/${folderName}`,
                 });
-                const data = await res.json();
-                if (data.secure_url) {
-                    finalImageUrl = data.secure_url;
+                if (url) {
+                    finalImageUrl = url;
                 }
             }
 
@@ -853,22 +837,12 @@ function ProfileContent() {
 
         setUploadingImage(true);
         try {
-            const formData = new FormData();
-            formData.append("file", file);
-            formData.append("upload_preset", CLOUDINARY_UPLOAD_PRESET);
-            formData.append("folder", "Profiles");
+            const { url } = await uploadFileToR2(file, { folder: "Profiles" });
 
-            const res = await fetch(CLOUDINARY_UPLOAD_URL, {
-                method: "POST",
-                body: formData,
-            });
-
-            const data = await res.json();
-
-            if (data.secure_url) {
+            if (url) {
                 const userRef = doc(db, profile.collection, profile.uid);
-                await updateDoc(userRef, { imageUrl: data.secure_url });
-                setProfile((prev) => prev ? ({ ...prev, imageUrl: data.secure_url }) : null);
+                await updateDoc(userRef, { imageUrl: url });
+                setProfile((prev) => prev ? ({ ...prev, imageUrl: url }) : null);
                 toast.success("Profile picture updated successfully!");
             } else {
                 throw new Error("Upload failed");
@@ -2367,7 +2341,7 @@ function ProfileContent() {
                                                 value={editingEventData.imageUrl}
                                                 onChange={(e) => setEditingEventData({ ...editingEventData, imageUrl: e.target.value })}
                                                 className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-pink-600 outline-none font-poppins text-xs"
-                                                placeholder="https://res.cloudinary.com/... (optional if file chosen)"
+                                                placeholder="https://media.rotaractsusl.org/... (optional if file chosen)"
                                             />
                                         </div>
                                         {(editCoverFile || editingEventData.imageUrl) && (
@@ -2514,7 +2488,7 @@ function ProfileContent() {
                                                 value={startProjectData.imageUrl}
                                                 onChange={(e) => setStartProjectData({ ...startProjectData, imageUrl: e.target.value })}
                                                 className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-pink-600 outline-none text-xs"
-                                                placeholder="https://res.cloudinary.com/... (optional if file chosen)"
+                                                placeholder="https://media.rotaractsusl.org/... (optional if file chosen)"
                                             />
                                         </div>
                                         {(startCoverFile || startProjectData.imageUrl) && (

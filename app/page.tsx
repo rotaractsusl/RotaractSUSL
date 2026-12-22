@@ -13,6 +13,7 @@ import { motion } from "framer-motion";
 // Firebase Imports
 import { db } from "@/lib/firebase";
 import { collection, onSnapshot, query } from "firebase/firestore";
+import { resolveMediaUrl } from "@/lib/mediaUrl";
 
 export default function Home() {
   // --- 1. State & Data Fetching Logic ---
@@ -73,6 +74,30 @@ export default function Home() {
 
     fetchGalleryImages();
   }, []);
+
+  const displayedGalleryImages = useMemo(() => {
+    const featuredFromProjects = allProjects
+      .flatMap((p) => {
+        if (!Array.isArray(p.galleryImages)) return [];
+        const projectDate = p.date ? new Date(p.date).getTime() : 0;
+        return p.galleryImages
+          .filter((img: any) => img?.featured === true && img?.url)
+          .map((img: any) => ({ url: img.url, date: projectDate }));
+      })
+      .sort((a, b) => b.date - a.date);
+
+    const seen = new Set<string>();
+    const merged: Array<{ url: string }> = [];
+    for (const item of [...galleryImages, ...featuredFromProjects]) {
+      const url = item?.url;
+      if (!url || seen.has(url)) continue;
+      seen.add(url);
+      merged.push({ url });
+      if (merged.length >= 8) break;
+    }
+    return merged;
+  }, [galleryImages, allProjects]);
+
   // --- 2. Filtering Logic ---
 
   // Filter for "Our Projects" (Completed/Happened) - Sort Newest First
@@ -619,13 +644,13 @@ export default function Home() {
       <section className="bg-white py-8">
         <MotionWrapper className="max-w-7xl mx-auto px-4">
           <div className="bg-[#d9d9d9] rounded-[43px] py-12 px-6">
-            {galleryLoading ? (
+            {galleryLoading && displayedGalleryImages.length === 0 ? (
               <div className="text-center py-10">
                 <p className="text-lg text-gray-600">Loading gallery...</p>
               </div>
-            ) : galleryImages.length > 0 ? (
+            ) : displayedGalleryImages.length > 0 ? (
               <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                {galleryImages.map((img, index) => (
+                {displayedGalleryImages.map((img, index) => (
                   <MotionWrapper
                     key={index}
                     delay={index * 0.1} // Staggered delay for each image
@@ -686,7 +711,7 @@ export default function Home() {
               <img
                 src={
                   directorOfMonth?.image
-                    ? `https://res.cloudinary.com/dvqoiqzxe/image/upload/${directorOfMonth.image}`
+                    ? resolveMediaUrl(directorOfMonth.image)
                     : "https://placehold.co/300x300?text=Director+of+Month"
                 }
                 alt="Director of the Month"
@@ -711,7 +736,7 @@ export default function Home() {
               <img
                 src={
                   rotaractorFlyers.length > 0
-                    ? `https://res.cloudinary.com/dvqoiqzxe/image/upload/${rotaractorFlyers[rotaractorFlyerIndex]}`
+                    ? resolveMediaUrl(rotaractorFlyers[rotaractorFlyerIndex])
                     : "https://placehold.co/300x300?text=Rotaractor+of+Month"
                 }
                 alt="Rotaractor of the Month"

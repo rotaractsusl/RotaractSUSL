@@ -12,9 +12,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { confirmToast } from "@/lib/confirmToast";
-
-const CLOUDINARY_UPLOAD_URL = "https://api.cloudinary.com/v1_1/dvqoiqzxe/image/upload";
-const CLOUDINARY_UPLOAD_PRESET = "projects";
+import { uploadFileToR2 } from "@/lib/mediaUrl";
 
 export default function EventHandling() {
     // Data States
@@ -99,22 +97,10 @@ export default function EventHandling() {
 
     // Helper to upload a single file
     const uploadSingleFile = async (file, folderName) => {
-        const formDataUpload = new FormData();
-        formDataUpload.append("file", file);
-        formDataUpload.append("upload_preset", CLOUDINARY_UPLOAD_PRESET);
-        formDataUpload.append("folder", `Projects/${folderName}`);
-
-        const res = await fetch(CLOUDINARY_UPLOAD_URL, {
-            method: "POST",
-            body: formDataUpload,
+        const { url } = await uploadFileToR2(file, {
+            folder: `Projects/${folderName}`,
         });
-
-        const data = await res.json();
-        if (data.secure_url) {
-            return data.secure_url;
-        } else {
-            throw new Error("Upload failed");
-        }
+        return url;
     };
 
     const handleInputChange = (e) => {

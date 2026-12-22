@@ -11,9 +11,7 @@ import {
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { STAR_RULES } from "@/lib/stars";
-
-const CLOUDINARY_UPLOAD_URL = "https://api.cloudinary.com/v1_1/dvqoiqzxe/image/upload";
-const CLOUDINARY_UPLOAD_PRESET = "monthly_stars_upload";
+import { uploadFileToR2, resolveMediaUrl } from "@/lib/mediaUrl";
 
 const initialState = {
     image: "",
@@ -177,14 +175,9 @@ export default function MonthlyStarsAdmin() {
     };
 
     // Flyer Image Upload
-    const uploadImageToCloudinary = async (file) => {
-        const formData = new FormData();
-        formData.append("file", file);
-        formData.append("upload_preset", CLOUDINARY_UPLOAD_PRESET);
-        formData.append("folder", "MonthlyStars");
-        const res = await fetch(CLOUDINARY_UPLOAD_URL, { method: "POST", body: formData });
-        const data = await res.json();
-        return data?.public_id || "";
+    const uploadImageToR2 = async (file) => {
+        const { url } = await uploadFileToR2(file, { folder: "MonthlyStars" });
+        return url;
     };
 
     const handleImageUpload = async (files) => {
@@ -193,33 +186,33 @@ export default function MonthlyStarsAdmin() {
         try {
             const selectedFiles = Array.from(files);
             if (activeTab === "director") {
-                const publicId = await uploadImageToCloudinary(selectedFiles[0]);
-                if (!publicId) {
+                const imageUrl = await uploadImageToR2(selectedFiles[0]);
+                if (!imageUrl) {
                     showToast("Upload failed", "error");
                     return;
                 }
-                setCurrentData((prev) => ({ ...prev, image: publicId }));
+                setCurrentData((prev) => ({ ...prev, image: imageUrl }));
                 showToast("Image uploaded successfully");
             } else {
-                const uploadedIds = [];
+                const uploadedUrls = [];
                 for (const file of selectedFiles) {
-                    const publicId = await uploadImageToCloudinary(file);
-                    if (publicId) uploadedIds.push(publicId);
+                    const imageUrl = await uploadImageToR2(file);
+                    if (imageUrl) uploadedUrls.push(imageUrl);
                 }
-                if (uploadedIds.length === 0) {
+                if (uploadedUrls.length === 0) {
                     showToast("Upload failed", "error");
                     return;
                 }
                 setCurrentData((prev) => {
                     const existingImages = Array.isArray(prev.images) ? prev.images : (prev.image ? [prev.image] : []);
-                    const nextImages = [...existingImages, ...uploadedIds];
+                    const nextImages = [...existingImages, ...uploadedUrls];
                     return {
                         ...prev,
                         images: nextImages,
                         image: nextImages[0] || "",
                     };
                 });
-                showToast(`${uploadedIds.length} flyer(s) uploaded successfully`);
+                showToast(`${uploadedUrls.length} flyer(s) uploaded successfully`);
             }
         } catch (err) {
             console.error("Upload error:", err);
@@ -703,10 +696,10 @@ export default function MonthlyStarsAdmin() {
                                     </div>
                                     {activeTab === "rotaractor" && (
                                         <div className="mt-4 grid grid-cols-2 md:grid-cols-3 gap-3">
-                                            {(rotaractorData.images || []).map((publicId, index) => (
-                                                <div key={`${publicId}-${index}`} className="relative rounded-lg overflow-hidden border border-gray-200">
+                                            {(rotaractorData.images || []).map((imageRef, index) => (
+                                                <div key={`${imageRef}-${index}`} className="relative rounded-lg overflow-hidden border border-gray-200">
                                                     <img
-                                                        src={`https://res.cloudinary.com/dvqoiqzxe/image/upload/${publicId}`}
+                                                        src={resolveMediaUrl(imageRef)}
                                                         alt={`Rotaractor flyer ${index + 1}`}
                                                         className="w-full h-28 object-cover"
                                                     />
@@ -791,9 +784,9 @@ export default function MonthlyStarsAdmin() {
                                                     ? (currentData.images?.[0] || currentData.image)
                                                     : currentData.image) ? (
                                                     <img
-                                                        src={`https://res.cloudinary.com/dvqoiqzxe/image/upload/${activeTab === "rotaractor"
+                                                        src={resolveMediaUrl(activeTab === "rotaractor"
                                                             ? (currentData.images?.[0] || currentData.image)
-                                                            : currentData.image}`}
+                                                            : currentData.image)}
                                                         alt="Preview"
                                                         className="w-full h-full rounded-full object-cover"
                                                     />
