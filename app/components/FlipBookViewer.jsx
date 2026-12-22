@@ -1,15 +1,16 @@
 "use client";
 
 import { useEffect, useRef, useState, useCallback, useMemo } from "react";
+import Link from "next/link";
 import { motion, AnimatePresence } from "framer-motion";
 import {
+    ArrowLeft,
     ChevronLeft,
     ChevronRight,
     ChevronsLeft,
     ChevronsRight,
-    ZoomIn,
-    ZoomOut,
-    RotateCcw,
+    Minus,
+    Plus,
     Maximize2,
     Minimize2,
     LayoutGrid,
@@ -24,15 +25,16 @@ import {
     Keyboard,
     Sun,
     Moon,
-    Sparkles,
+    Coffee,
+    MoreHorizontal,
     X,
     Hand,
+    Check,
 } from "lucide-react";
 import { toast } from "sonner";
 
 /**
- * Synthesizes a realistic, organic paper page-turn sound using the Web Audio API.
- * Uses subtle pitch and filter variation on each flip so it never feels repetitive.
+ * Synthesizes a soft, natural paper page-turn sound using the Web Audio API.
  */
 function playPageFlipSound(audioCtxRef) {
     try {
@@ -48,13 +50,12 @@ function playPageFlipSound(audioCtxRef) {
             ctx.resume();
         }
 
-        const duration = 0.22 + Math.random() * 0.05;
+        const duration = 0.2 + Math.random() * 0.05;
         const sampleRate = ctx.sampleRate;
         const frameCount = Math.floor(sampleRate * duration);
         const buffer = ctx.createBuffer(1, frameCount, sampleRate);
         const data = buffer.getChannelData(0);
 
-        // Soft pink-ish filtered noise for natural paper fiber friction
         let b0 = 0,
             b1 = 0,
             b2 = 0;
@@ -66,7 +67,7 @@ function playPageFlipSound(audioCtxRef) {
             b2 = 0.95 * b2 + white * 0.048;
             const pink = (b0 + b1 + b2 + white * 0.18) * 0.65;
             const envelope = Math.sin(Math.PI * Math.pow(t, 0.72)) * (1 - 0.3 * t);
-            data[i] = pink * envelope * 0.34;
+            data[i] = pink * envelope * 0.3;
         }
 
         const noiseSource = ctx.createBufferSource();
@@ -85,7 +86,7 @@ function playPageFlipSound(audioCtxRef) {
 
         const gainNode = ctx.createGain();
         gainNode.gain.setValueAtTime(0.01, ctx.currentTime);
-        gainNode.gain.linearRampToValueAtTime(0.35, ctx.currentTime + 0.04);
+        gainNode.gain.linearRampToValueAtTime(0.32, ctx.currentTime + 0.04);
         gainNode.gain.exponentialRampToValueAtTime(0.004, ctx.currentTime + duration);
 
         noiseSource.connect(filter);
@@ -99,55 +100,78 @@ function playPageFlipSound(audioCtxRef) {
 }
 
 const THEMES = {
-    obsidian: {
-        id: "obsidian",
-        label: "Midnight Studio",
-        stageBg: "bg-[#0b0d14]",
+    paper: {
+        id: "paper",
+        label: "Studio Paper",
+        stageBg: "bg-[#f6f5f2]",
         stageGradient:
-            "radial-gradient(ellipse 80% 65% at 50% 45%, rgba(219, 39, 119, 0.14) 0%, rgba(15, 23, 42, 0.55) 45%, rgba(7, 9, 14, 1) 100%)",
-        dotColor: "rgba(255, 255, 255, 0.045)",
-        dockBg: "bg-[#111420]/82 border-white/12 text-white shadow-[0_12px_40px_rgba(0,0,0,0.55)]",
-        pillBg: "bg-white/[0.07] border-white/10 text-slate-200",
-        btnHover: "hover:bg-white/12 text-slate-300 hover:text-white",
-        subText: "text-slate-400",
+            "radial-gradient(ellipse 85% 75% at 50% 48%, #ffffff 0%, #f5f4f0 56%, #ebe8e1 100%)",
+        headerBg: "bg-white/85 border-stone-200/80 text-stone-900",
+        pillBg: "bg-white/90 border-stone-200/90 text-stone-900 shadow-[0_10px_30px_rgba(15,23,42,0.08)]",
+        chipBg: "bg-stone-100/90 border-stone-200/80 text-stone-700",
+        btnHover: "hover:bg-stone-900/[0.06] text-stone-600 hover:text-stone-950",
+        subText: "text-stone-500",
+        divider: "bg-stone-200/90",
         sideArrow:
-            "bg-[#111420]/70 hover:bg-pink-600 text-white border-white/15 shadow-[0_8px_30px_rgba(0,0,0,0.45)]",
-        drawerBg: "bg-[#0d1019]/96 border-white/12 text-white",
-        isLight: false,
-    },
-    atelier: {
-        id: "atelier",
-        label: "Warm Atelier",
-        stageBg: "bg-[#181310]",
-        stageGradient:
-            "radial-gradient(ellipse 80% 65% at 50% 45%, rgba(217, 119, 6, 0.14) 0%, rgba(38, 28, 22, 0.6) 48%, rgba(18, 13, 10, 1) 100%)",
-        dotColor: "rgba(253, 230, 138, 0.04)",
-        dockBg: "bg-[#221b17]/85 border-amber-200/12 text-amber-50 shadow-[0_12px_40px_rgba(0,0,0,0.6)]",
-        pillBg: "bg-amber-100/[0.07] border-amber-200/12 text-amber-100",
-        btnHover: "hover:bg-amber-200/12 text-amber-200/75 hover:text-amber-50",
-        subText: "text-amber-200/55",
-        sideArrow:
-            "bg-[#221b17]/75 hover:bg-pink-600 text-amber-50 border-amber-200/15 shadow-[0_8px_30px_rgba(0,0,0,0.5)]",
-        drawerBg: "bg-[#1b1512]/96 border-amber-200/12 text-amber-50",
-        isLight: false,
-    },
-    gallery: {
-        id: "gallery",
-        label: "Daylight Gallery",
-        stageBg: "bg-[#f1f0ec]",
-        stageGradient:
-            "radial-gradient(ellipse 80% 65% at 50% 42%, rgba(255, 255, 255, 0.95) 0%, rgba(238, 236, 230, 0.85) 55%, rgba(224, 221, 214, 1) 100%)",
-        dotColor: "rgba(15, 23, 42, 0.045)",
-        dockBg: "bg-white/85 border-black/10 text-slate-900 shadow-[0_12px_36px_rgba(15,23,42,0.12)]",
-        pillBg: "bg-slate-900/[0.05] border-slate-900/10 text-slate-700",
-        btnHover: "hover:bg-slate-900/[0.08] text-slate-600 hover:text-slate-950",
-        subText: "text-slate-500",
-        sideArrow:
-            "bg-white/85 hover:bg-pink-600 text-slate-800 hover:text-white border-black/10 shadow-[0_8px_24px_rgba(15,23,42,0.14)]",
-        drawerBg: "bg-white/96 border-slate-200 text-slate-900",
+            "bg-white/90 hover:bg-pink-600 text-stone-700 hover:text-white border-stone-200/90 shadow-[0_6px_20px_rgba(15,23,42,0.09)]",
+        drawerBg: "bg-white/95 border-stone-200 text-stone-900",
+        menuBg: "bg-white border-stone-200 text-stone-800 shadow-[0_16px_40px_rgba(15,23,42,0.12)]",
+        trackBg: "bg-stone-200",
+        thumbHover: "hover:bg-stone-100",
+        kbdBg: "bg-stone-100 border-stone-200 text-pink-700",
+        statusPill:
+            "bg-white/95 border-stone-200 text-stone-800 shadow-[0_8px_24px_rgba(15,23,42,0.1)]",
         isLight: true,
     },
+    linen: {
+        id: "linen",
+        label: "Warm Linen",
+        stageBg: "bg-[#efeae0]",
+        stageGradient:
+            "radial-gradient(ellipse 85% 75% at 50% 48%, #faf6ee 0%, #eee7da 58%, #e3dac9 100%)",
+        headerBg: "bg-[#faf7f0]/90 border-stone-300/70 text-stone-900",
+        pillBg: "bg-[#faf7f0]/90 border-stone-300/75 text-stone-900 shadow-[0_10px_30px_rgba(68,51,28,0.1)]",
+        chipBg: "bg-stone-900/[0.05] border-stone-300/70 text-stone-700",
+        btnHover: "hover:bg-stone-900/[0.06] text-stone-600 hover:text-stone-950",
+        subText: "text-stone-500",
+        divider: "bg-stone-300/80",
+        sideArrow:
+            "bg-[#faf7f0]/90 hover:bg-pink-600 text-stone-700 hover:text-white border-stone-300/80 shadow-[0_6px_20px_rgba(68,51,28,0.12)]",
+        drawerBg: "bg-[#faf7f0]/95 border-stone-300/80 text-stone-900",
+        menuBg: "bg-[#fdfbf7] border-stone-300/80 text-stone-800 shadow-[0_16px_40px_rgba(68,51,28,0.14)]",
+        trackBg: "bg-stone-300/80",
+        thumbHover: "hover:bg-stone-900/[0.05]",
+        kbdBg: "bg-stone-200/70 border-stone-300 text-pink-700",
+        statusPill:
+            "bg-[#faf7f0]/95 border-stone-300/80 text-stone-800 shadow-[0_8px_24px_rgba(68,51,28,0.12)]",
+        isLight: true,
+    },
+    ink: {
+        id: "ink",
+        label: "Midnight Ink",
+        stageBg: "bg-[#111215]",
+        stageGradient:
+            "radial-gradient(ellipse 85% 75% at 50% 48%, #1d2027 0%, #13151a 58%, #0c0d10 100%)",
+        headerBg: "bg-[#16181e]/90 border-white/10 text-stone-100",
+        pillBg: "bg-[#16181e]/90 border-white/10 text-stone-100 shadow-[0_12px_36px_rgba(0,0,0,0.45)]",
+        chipBg: "bg-white/[0.07] border-white/10 text-stone-200",
+        btnHover: "hover:bg-white/10 text-stone-300 hover:text-white",
+        subText: "text-stone-400",
+        divider: "bg-white/10",
+        sideArrow:
+            "bg-[#16181e]/85 hover:bg-pink-600 text-stone-200 hover:text-white border-white/[0.12] shadow-[0_8px_24px_rgba(0,0,0,0.45)]",
+        drawerBg: "bg-[#14161c]/95 border-white/10 text-stone-100",
+        menuBg: "bg-[#1b1e26] border-white/[0.12] text-stone-100 shadow-[0_18px_44px_rgba(0,0,0,0.55)]",
+        trackBg: "bg-white/15",
+        thumbHover: "hover:bg-white/[0.07]",
+        kbdBg: "bg-white/[0.08] border-white/[0.12] text-pink-400",
+        statusPill:
+            "bg-[#1b1e26]/95 border-white/[0.12] text-stone-100 shadow-[0_10px_28px_rgba(0,0,0,0.5)]",
+        isLight: false,
+    },
 };
+
+const THEME_ORDER = ["paper", "linen", "ink"];
 
 export default function FlipBookViewer({
     pages = [],
@@ -155,6 +179,7 @@ export default function FlipBookViewer({
     title = "Digital Magazine",
     date = "",
     pdfUrl = "",
+    backHref = "/magazine",
 }) {
     const containerRef = useRef(null);
     const stageRef = useRef(null);
@@ -164,10 +189,10 @@ export default function FlipBookViewer({
     const currentPageRef = useRef(0);
     const soundEnabledRef = useRef(true);
     const scrubberTrackRef = useRef(null);
+    const moreMenuRef = useRef(null);
 
     // Core viewer states
     const [currentPage, setCurrentPage] = useState(0);
-    const [flipState, setFlipState] = useState("read");
     const [viewMode, setViewMode] = useState("auto"); // 'auto' | 'spread' | 'single'
     const [isMobileViewport, setIsMobileViewport] = useState(false);
     const [dims, setDims] = useState({ pageWidth: 420, pageHeight: 594 });
@@ -183,8 +208,9 @@ export default function FlipBookViewer({
     const [isAutoPlaying, setIsAutoPlaying] = useState(false);
     const [showThumbnails, setShowThumbnails] = useState(false);
     const [showShortcuts, setShowShortcuts] = useState(false);
+    const [showMoreMenu, setShowMoreMenu] = useState(false);
     const [isFullscreen, setIsFullscreen] = useState(false);
-    const [themeKey, setThemeKey] = useState("obsidian");
+    const [themeKey, setThemeKey] = useState("paper");
     const [showCornerHint, setShowCornerHint] = useState(true);
 
     // Quick page jump input
@@ -194,8 +220,9 @@ export default function FlipBookViewer({
     // Scrubber live hover thumbnail preview
     const [hoverPreview, setHoverPreview] = useState(null); // { pageIdx, percent }
 
-    const theme = THEMES[themeKey] || THEMES.obsidian;
+    const theme = THEMES[themeKey] || THEMES.paper;
     const totalPages = pages.length;
+    const safeRatio = aspectRatio > 0.3 && aspectRatio < 2.2 ? aspectRatio : 0.7071;
 
     useEffect(() => {
         currentPageRef.current = currentPage;
@@ -205,7 +232,27 @@ export default function FlipBookViewer({
         soundEnabledRef.current = soundEnabled;
     }, [soundEnabled]);
 
-    // Preload adjacent pages for instant, zero-flash page turns
+    // Auto-dismiss first-visit corner hint after 4.5s
+    useEffect(() => {
+        const timer = setTimeout(() => {
+            setShowCornerHint(false);
+        }, 4500);
+        return () => clearTimeout(timer);
+    }, []);
+
+    // Close More dropdown on outside click
+    useEffect(() => {
+        if (!showMoreMenu) return;
+        const handleClickOutside = (e) => {
+            if (moreMenuRef.current && !moreMenuRef.current.contains(e.target)) {
+                setShowMoreMenu(false);
+            }
+        };
+        document.addEventListener("mousedown", handleClickOutside);
+        return () => document.removeEventListener("mousedown", handleClickOutside);
+    }, [showMoreMenu]);
+
+    // Preload adjacent pages for smooth, zero-flash page turns
     useEffect(() => {
         if (!pages.length) return;
         const start = Math.max(0, currentPage - 2);
@@ -216,7 +263,7 @@ export default function FlipBookViewer({
         }
     }, [currentPage, pages]);
 
-    // Determine whether we are rendering a 2-page spread or 1-page portrait
+    // Determine 2-page spread vs 1-page view
     const isSpreadMode = useMemo(() => {
         if (totalPages <= 1) return false;
         if (viewMode === "single") return false;
@@ -229,24 +276,22 @@ export default function FlipBookViewer({
         isSpreadMode && totalPages > 1 && totalPages % 2 === 0 && currentPage === totalPages - 1;
     const isBookOpenSpread = isSpreadMode && !isFrontCoverClosed && !isBackCoverClosed;
 
-    // Measure stage and calculate optimal book dimensions with generous breathing room
+    // Maximize book dimensions inside the full-viewport stage
     const updateStageDimensions = useCallback(() => {
         if (!stageRef.current) return;
         const rect = stageRef.current.getBoundingClientRect();
         const isSmall = rect.width < 768;
-        const horizontalPadding = isSmall ? 28 : 136;
-        const verticalPadding = isSmall ? 124 : 156;
+        const horizontalPadding = isSmall ? 24 : 108;
+        const verticalPadding = isSmall ? 84 : 96;
 
-        const availW = Math.max(260, rect.width - horizontalPadding);
-        const availH = Math.max(300, rect.height - verticalPadding);
+        const availW = Math.max(240, rect.width - horizontalPadding);
+        const availH = Math.max(260, rect.height - verticalPadding);
 
         const mobile = rect.width < 820;
         setIsMobileViewport(mobile);
 
         const effectiveSpread =
             totalPages > 1 && (viewMode === "spread" || (viewMode === "auto" && !mobile));
-
-        const safeRatio = aspectRatio > 0.3 && aspectRatio < 2.2 ? aspectRatio : 0.7071;
 
         let pageH = availH;
         let pageW = Math.floor(pageH * safeRatio);
@@ -257,8 +302,8 @@ export default function FlipBookViewer({
             pageH = Math.floor(pageW / safeRatio);
         }
 
-        pageW = Math.max(200, pageW);
-        pageH = Math.max(260, pageH);
+        pageW = Math.max(190, pageW);
+        pageH = Math.max(250, pageH);
 
         setDims((prev) => {
             if (Math.abs(prev.pageWidth - pageW) < 4 && Math.abs(prev.pageHeight - pageH) < 4) {
@@ -266,7 +311,7 @@ export default function FlipBookViewer({
             }
             return { pageWidth: pageW, pageHeight: pageH };
         });
-    }, [aspectRatio, totalPages, viewMode]);
+    }, [safeRatio, totalPages, viewMode]);
 
     useEffect(() => {
         updateStageDimensions();
@@ -324,35 +369,27 @@ export default function FlipBookViewer({
                 const inner = document.createElement("div");
                 inner.className = "relative w-full h-full bg-white select-none overflow-hidden";
 
-                // High-res Page Image
+                // Clean edge-to-edge magazine page artwork (no overlapping badges)
                 const img = document.createElement("img");
                 img.src = pageSrc;
                 img.alt = `${title} - Page ${idx + 1}`;
                 img.draggable = false;
                 img.loading = idx < 4 ? "eager" : "lazy";
-                img.className = "w-full h-full object-contain bg-white pointer-events-none select-none";
+                img.className =
+                    "w-full h-full object-contain bg-white pointer-events-none select-none";
                 inner.appendChild(img);
 
-                // Realistic curved spine shadow & glossy paper highlight
+                // Soft printed spine curvature & gutter shading
                 const spineOverlay = document.createElement("div");
                 spineOverlay.className = "flipbook-spine-overlay absolute inset-0 pointer-events-none";
                 inner.appendChild(spineOverlay);
 
-                // Subtle glossy sheen on covers
+                // Subtle satin sheen on hard covers
                 if (isHardCover) {
                     const coverSheen = document.createElement("div");
-                    coverSheen.className = "flipbook-cover-sheen absolute inset-0 pointer-events-none";
+                    coverSheen.className =
+                        "flipbook-cover-sheen absolute inset-0 pointer-events-none";
                     inner.appendChild(coverSheen);
-                }
-
-                // Minimal editorial folio page number on inner pages
-                if (idx > 0 && !isBackCover) {
-                    const pageNumBadge = document.createElement("div");
-                    pageNumBadge.className = `absolute bottom-2.5 ${
-                        idx % 2 === 1 ? "left-3" : "right-3"
-                    } px-2 py-0.5 rounded-md bg-black/30 backdrop-blur-[3px] text-[10px] font-poppins font-medium tracking-wide text-white/90 pointer-events-none`;
-                    pageNumBadge.textContent = `${idx + 1}`;
-                    inner.appendChild(pageNumBadge);
                 }
 
                 itemEl.appendChild(inner);
@@ -366,20 +403,20 @@ export default function FlipBookViewer({
                 width: dims.pageWidth,
                 height: dims.pageHeight,
                 size: "fixed",
-                minWidth: 200,
-                maxWidth: 1600,
-                minHeight: 260,
-                maxHeight: 2000,
-                maxShadowOpacity: 0.7,
+                minWidth: 190,
+                maxWidth: 1800,
+                minHeight: 250,
+                maxHeight: 2200,
+                maxShadowOpacity: 0.45,
                 showCover: isSpreadMode,
                 mobileScrollSupport: false,
                 usePortrait: !isSpreadMode,
-                flippingTime: 720,
+                flippingTime: 680,
                 startPage: startPageIndex,
                 drawShadow: true,
                 autoSize: true,
                 showPageCorners: true,
-                swipeDistance: 28,
+                swipeDistance: 26,
                 clickEventForward: true,
                 useMouseEvents: true,
             });
@@ -393,10 +430,6 @@ export default function FlipBookViewer({
                 if (soundEnabledRef.current) {
                     playPageFlipSound(audioCtxRef);
                 }
-            });
-
-            instance.on("changeState", (e) => {
-                setFlipState(e.data || "read");
             });
 
             flipInstanceRef.current = instance;
@@ -444,7 +477,7 @@ export default function FlipBookViewer({
         [totalPages]
     );
 
-    // Auto-play presentation mode
+    // Auto-flip slideshow
     useEffect(() => {
         if (!isAutoPlaying || totalPages <= 1) return;
         const interval = setInterval(() => {
@@ -496,7 +529,6 @@ export default function FlipBookViewer({
 
     const handleDoubleClickStage = useCallback(
         (e) => {
-            // Avoid triggering zoom when double-clicking interactive controls
             if (e.target.closest("button, a, input")) return;
             e.preventDefault();
             if (zoom > 1) {
@@ -565,8 +597,7 @@ export default function FlipBookViewer({
     }, []);
 
     const cycleTheme = useCallback(() => {
-        const keys = ["obsidian", "atelier", "gallery"];
-        setThemeKey((prev) => keys[(keys.indexOf(prev) + 1) % keys.length]);
+        setThemeKey((prev) => THEME_ORDER[(THEME_ORDER.indexOf(prev) + 1) % THEME_ORDER.length]);
     }, []);
 
     // Keyboard shortcuts
@@ -609,9 +640,13 @@ export default function FlipBookViewer({
             } else if (e.key === " ") {
                 e.preventDefault();
                 setIsAutoPlaying((prev) => !prev);
+            } else if (e.key === "?") {
+                e.preventDefault();
+                setShowShortcuts((prev) => !prev);
             } else if (e.key === "Escape") {
                 setShowThumbnails(false);
                 setShowShortcuts(false);
+                setShowMoreMenu(false);
                 setIsEditingPage(false);
             }
         };
@@ -634,12 +669,19 @@ export default function FlipBookViewer({
     const pageLabel = useMemo(() => {
         if (totalPages === 0) return "0 / 0";
         if (!isSpreadMode) return `${currentPage + 1} / ${totalPages}`;
-        if (isFrontCoverClosed) return `Cover • 1 / ${totalPages}`;
-        if (isBackCoverClosed) return `Back • ${totalPages} / ${totalPages}`;
+        if (isFrontCoverClosed) return `Cover · 1 / ${totalPages}`;
+        if (isBackCoverClosed) return `Back · ${totalPages} / ${totalPages}`;
         const rightPage = Math.min(totalPages, currentPage + 2);
         if (currentPage + 1 === rightPage) return `${currentPage + 1} / ${totalPages}`;
         return `${currentPage + 1}–${rightPage} / ${totalPages}`;
     }, [currentPage, totalPages, isSpreadMode, isFrontCoverClosed, isBackCoverClosed]);
+
+    const formattedDate = useMemo(() => {
+        if (!date) return "";
+        const parsed = new Date(date);
+        if (Number.isNaN(parsed.getTime())) return "";
+        return parsed.toLocaleDateString("en-US", { month: "short", year: "numeric" });
+    }, [date]);
 
     // Reading progress percentage
     const progressPercent = useMemo(() => {
@@ -647,10 +689,10 @@ export default function FlipBookViewer({
         return Math.min(100, Math.max(0, (currentPage / (totalPages - 1)) * 100));
     }, [currentPage, totalPages]);
 
-    // Dynamic physical 3D page-stack thickness on left and right edges (in px)
+    // Dynamic physical page-stack thickness on left and right edges
     const { leftStackPx, rightStackPx } = useMemo(() => {
         if (!isSpreadMode || totalPages <= 2) return { leftStackPx: 0, rightStackPx: 0 };
-        const maxThickness = Math.min(12, Math.max(4, Math.round(totalPages * 0.4)));
+        const maxThickness = Math.min(10, Math.max(4, Math.round(totalPages * 0.36)));
         const progress = currentPage / Math.max(1, totalPages - 1);
         return {
             leftStackPx: isFrontCoverClosed ? 0 : Math.max(2, Math.round(progress * maxThickness)),
@@ -660,13 +702,13 @@ export default function FlipBookViewer({
         };
     }, [isSpreadMode, totalPages, currentPage, isFrontCoverClosed, isBackCoverClosed]);
 
-    // Smoothly center closed front/back cover in 2-page spread mode
+    // Smooth cover centering without corner-grab snapping
     const closedCoverOffsetPx = useMemo(() => {
-        if (!isSpreadMode || totalPages <= 1 || flipState !== "read") return 0;
+        if (!isSpreadMode || totalPages <= 1) return 0;
         if (isFrontCoverClosed) return -Math.round(dims.pageWidth / 2);
         if (isBackCoverClosed) return Math.round(dims.pageWidth / 2);
         return 0;
-    }, [isSpreadMode, totalPages, isFrontCoverClosed, isBackCoverClosed, dims.pageWidth, flipState]);
+    }, [isSpreadMode, totalPages, isFrontCoverClosed, isBackCoverClosed, dims.pageWidth]);
 
     const handleShare = async () => {
         const shareUrl = typeof window !== "undefined" ? window.location.href : "";
@@ -674,7 +716,7 @@ export default function FlipBookViewer({
             try {
                 await navigator.share({
                     title: `${title} | Rotaract Club of SUSL`,
-                    text: `Read "${title}" in our interactive 3D E-Magazine viewer!`,
+                    text: `Read "${title}" from the Rotaract Club of SUSL.`,
                     url: shareUrl,
                 });
                 return;
@@ -711,125 +753,91 @@ export default function FlipBookViewer({
     const shadowWidth =
         isFrontCoverClosed || isBackCoverClosed ? dims.pageWidth * 0.92 : bookVisualWidth * 0.96;
 
+    const ThemeIcon = themeKey === "linen" ? Coffee : themeKey === "ink" ? Moon : Sun;
+
     return (
         <div
             ref={containerRef}
-            className={`relative flex flex-col select-none overflow-hidden transition-colors duration-500 ${
-                isFullscreen
-                    ? "fixed inset-0 z-[9999] w-screen h-screen rounded-none"
-                    : "w-full h-[85vh] min-h-[620px] max-h-[940px] rounded-[28px] shadow-[0_24px_70px_rgba(0,0,0,0.22)] border border-black/10"
-            } ${theme.stageBg}`}
+            className={`relative h-[100dvh] w-full flex flex-col select-none overflow-hidden transition-colors duration-300 ${theme.stageBg}`}
         >
-            {/* Ambient Studio Lighting & Subtle Editorial Grid */}
+            {/* Clean Editorial Studio Vignette */}
             <div
-                className="absolute inset-0 pointer-events-none transition-all duration-700"
+                className="absolute inset-0 pointer-events-none transition-all duration-500"
                 style={{ background: theme.stageGradient }}
             />
-            <div
-                className="absolute inset-0 pointer-events-none opacity-80"
-                style={{
-                    backgroundImage: `radial-gradient(${theme.dotColor} 1px, transparent 1px)`,
-                    backgroundSize: "24px 24px",
-                }}
-            />
 
-            {/* Floating Top Editorial HUD */}
-            <div className="absolute top-3.5 inset-x-3.5 sm:top-4 sm:inset-x-5 z-30 flex items-center justify-between gap-3 pointer-events-none">
-                {/* Left Issue Identity Pill */}
-                <div
-                    className={`pointer-events-auto flex items-center gap-2.5 pl-2.5 pr-4 py-1.5 rounded-2xl border backdrop-blur-xl transition-all max-w-[58%] sm:max-w-md ${theme.dockBg}`}
-                >
-                    <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-pink-500 to-rose-600 flex items-center justify-center text-white shadow-md shadow-pink-600/25 shrink-0">
-                        <BookOpen size={15} />
-                    </div>
+            {/* Unified Slim Top Bar */}
+            <header
+                className={`relative h-14 shrink-0 px-3 sm:px-5 border-b backdrop-blur-xl z-30 flex items-center justify-between gap-2 sm:gap-4 transition-colors duration-300 ${theme.headerBg}`}
+            >
+                {/* Left: Back + Issue Identity */}
+                <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+                    <Link
+                        href={backHref}
+                        aria-label="Back to Magazine Library"
+                        className={`inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-xl text-xs font-poppins font-medium transition-colors shrink-0 ${theme.btnHover}`}
+                    >
+                        <ArrowLeft size={16} />
+                        <span className="hidden sm:inline">Library</span>
+                    </Link>
+
+                    <div className={`w-px h-5 shrink-0 ${theme.divider}`} />
+
                     <div className="min-w-0">
-                        <h2 className="font-playfair font-bold text-xs sm:text-sm truncate leading-tight">
+                        <h1 className="font-playfair font-bold text-sm sm:text-base truncate leading-tight">
                             {title}
-                        </h2>
-                        <div className={`flex items-center gap-1.5 text-[11px] font-poppins ${theme.subText}`}>
-                            <span className="text-pink-500 font-semibold">3D Edition</span>
-                            {date && (
-                                <>
-                                    <span>•</span>
-                                    <span className="truncate">
-                                        {new Date(date).toLocaleDateString("en-US", {
-                                            month: "short",
-                                            year: "numeric",
-                                        })}
-                                    </span>
-                                </>
-                            )}
-                        </div>
+                        </h1>
+                        {(formattedDate || totalPages > 0) && (
+                            <p
+                                className={`hidden sm:block font-poppins text-[11px] leading-tight truncate mt-0.5 ${theme.subText}`}
+                            >
+                                {formattedDate}
+                                {formattedDate && totalPages > 0 ? " · " : ""}
+                                {totalPages > 0 ? `${totalPages} pages` : ""}
+                            </p>
+                        )}
                     </div>
                 </div>
 
-                {/* Right Utility Controls Pill */}
-                <div
-                    className={`pointer-events-auto flex items-center gap-0.5 sm:gap-1 p-1.5 rounded-2xl border backdrop-blur-xl transition-all ${theme.dockBg}`}
-                >
-                    {/* Spread vs Single Page Toggle */}
+                {/* Right: Minimal, Uncrowded Actions */}
+                <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
+                    {/* Spread / Single Page Toggle */}
                     <button
                         type="button"
                         onClick={() => setViewMode(isSpreadMode ? "single" : "spread")}
-                        title={isSpreadMode ? "Single Page View" : "2-Page Spread View"}
-                        className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-poppins font-medium transition-all ${theme.btnHover}`}
+                        title={isSpreadMode ? "Switch to single page" : "Switch to 2-page spread"}
+                        className={`hidden md:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-poppins font-medium transition-colors ${theme.btnHover}`}
                     >
                         {isSpreadMode ? <FileText size={15} /> : <BookOpen size={15} />}
-                        <span className="hidden lg:inline">
-                            {isSpreadMode ? "Single" : "Spread"}
-                        </span>
+                        <span>{isSpreadMode ? "Single" : "Spread"}</span>
                     </button>
 
-                    {/* Auto-Flip Presentation Toggle */}
+                    {/* Pages Overview Drawer Toggle */}
                     <button
                         type="button"
-                        onClick={() => setIsAutoPlaying((p) => !p)}
-                        title={isAutoPlaying ? "Pause Auto-Flip (Space)" : "Auto-Flip Slideshow (Space)"}
-                        className={`p-2 rounded-xl transition-all ${
-                            isAutoPlaying
-                                ? "bg-pink-600 text-white shadow-md shadow-pink-600/35"
+                        onClick={() => setShowThumbnails((prev) => !prev)}
+                        title="Pages overview (G)"
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-poppins font-semibold transition-all ${
+                            showThumbnails
+                                ? "bg-pink-600 text-white shadow-sm"
                                 : theme.btnHover
                         }`}
                     >
-                        {isAutoPlaying ? <Pause size={15} /> : <Play size={15} />}
+                        <LayoutGrid size={15} />
+                        <span className="hidden sm:inline">Pages</span>
                     </button>
 
-                    {/* Page Turn Sound Toggle */}
-                    <button
-                        type="button"
-                        onClick={() => setSoundEnabled((s) => !s)}
-                        title={soundEnabled ? "Mute Flip Sound (M)" : "Enable Flip Sound (M)"}
-                        className={`p-2 rounded-xl transition-all ${theme.btnHover}`}
-                    >
-                        {soundEnabled ? <Volume2 size={15} /> : <VolumeX size={15} />}
-                    </button>
+                    <div className={`hidden sm:block w-px h-5 mx-1 ${theme.divider}`} />
 
-                    {/* Reading Environment Theme Switcher */}
+                    {/* Backdrop Theme Switcher */}
                     <button
                         type="button"
                         onClick={cycleTheme}
-                        title={`Environment: ${theme.label} (T)`}
-                        className={`p-2 rounded-xl transition-all ${theme.btnHover}`}
+                        title={`Surface: ${theme.label} (T)`}
+                        aria-label={`Switch backdrop theme (current: ${theme.label})`}
+                        className={`p-2 rounded-xl transition-colors ${theme.btnHover}`}
                     >
-                        {themeKey === "gallery" ? (
-                            <Sun size={15} />
-                        ) : themeKey === "atelier" ? (
-                            <Sparkles size={15} />
-                        ) : (
-                            <Moon size={15} />
-                        )}
-                    </button>
-
-                    <div className="w-px h-4 bg-current opacity-15 mx-0.5 hidden sm:block" />
-
-                    {/* Share */}
-                    <button
-                        type="button"
-                        onClick={handleShare}
-                        title="Share Magazine"
-                        className={`p-2 rounded-xl transition-all ${theme.btnHover}`}
-                    >
-                        <Share2 size={15} />
+                        <ThemeIcon size={16} />
                     </button>
 
                     {/* Download Original PDF */}
@@ -838,39 +846,164 @@ export default function FlipBookViewer({
                             href={pdfUrl}
                             target="_blank"
                             rel="noopener noreferrer"
-                            title="Open / Download Original PDF"
-                            className={`p-2 rounded-xl transition-all ${theme.btnHover}`}
+                            title="Open / Download PDF"
+                            aria-label="Open or download PDF"
+                            className={`p-2 rounded-xl transition-colors ${theme.btnHover}`}
                         >
-                            <Download size={15} />
+                            <Download size={16} />
                         </a>
                     )}
 
-                    {/* Keyboard Shortcuts */}
+                    {/* Share (Desktop) */}
                     <button
                         type="button"
-                        onClick={() => setShowShortcuts((s) => !s)}
-                        title="Keyboard Shortcuts"
-                        className={`hidden md:inline-flex p-2 rounded-xl transition-all ${
-                            showShortcuts ? "bg-pink-600 text-white" : theme.btnHover
-                        }`}
+                        onClick={handleShare}
+                        title="Share issue"
+                        aria-label="Share issue"
+                        className={`hidden sm:inline-flex p-2 rounded-xl transition-colors ${theme.btnHover}`}
                     >
-                        <Keyboard size={15} />
+                        <Share2 size={16} />
                     </button>
 
-                    {/* Fullscreen */}
+                    {/* More Menu Popover */}
+                    <div ref={moreMenuRef} className="relative">
+                        <button
+                            type="button"
+                            onClick={() => setShowMoreMenu((prev) => !prev)}
+                            title="More options"
+                            aria-label="More reader options"
+                            aria-expanded={showMoreMenu}
+                            className={`p-2 rounded-xl transition-colors ${
+                                showMoreMenu
+                                    ? theme.isLight
+                                        ? "bg-stone-900/[0.08] text-stone-950"
+                                        : "bg-white/15 text-white"
+                                    : theme.btnHover
+                            }`}
+                        >
+                            <MoreHorizontal size={17} />
+                        </button>
+
+                        <AnimatePresence>
+                            {showMoreMenu && (
+                                <motion.div
+                                    initial={{ opacity: 0, y: 6, scale: 0.96 }}
+                                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                                    exit={{ opacity: 0, y: 4, scale: 0.96 }}
+                                    transition={{ duration: 0.14 }}
+                                    className={`absolute right-0 mt-2 w-56 rounded-2xl border p-1.5 z-50 font-poppins text-xs ${theme.menuBg}`}
+                                >
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setViewMode(isSpreadMode ? "single" : "spread");
+                                            setShowMoreMenu(false);
+                                        }}
+                                        className={`w-full flex items-center justify-between px-3 py-2 rounded-xl transition-colors ${theme.btnHover}`}
+                                    >
+                                        <span className="flex items-center gap-2.5 font-medium">
+                                            {isSpreadMode ? (
+                                                <FileText size={14} />
+                                            ) : (
+                                                <BookOpen size={14} />
+                                            )}
+                                            {isSpreadMode ? "Single Page View" : "2-Page Spread View"}
+                                        </span>
+                                    </button>
+
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setIsAutoPlaying((p) => !p);
+                                            setShowMoreMenu(false);
+                                        }}
+                                        className={`w-full flex items-center justify-between px-3 py-2 rounded-xl transition-colors ${theme.btnHover}`}
+                                    >
+                                        <span className="flex items-center gap-2.5 font-medium">
+                                            {isAutoPlaying ? (
+                                                <Pause size={14} className="text-pink-600" />
+                                            ) : (
+                                                <Play size={14} />
+                                            )}
+                                            {isAutoPlaying ? "Pause Slideshow" : "Auto-Flip Slideshow"}
+                                        </span>
+                                        {isAutoPlaying && (
+                                            <Check size={14} className="text-pink-600" />
+                                        )}
+                                    </button>
+
+                                    <button
+                                        type="button"
+                                        onClick={() => setSoundEnabled((s) => !s)}
+                                        className={`w-full flex items-center justify-between px-3 py-2 rounded-xl transition-colors ${theme.btnHover}`}
+                                    >
+                                        <span className="flex items-center gap-2.5 font-medium">
+                                            {soundEnabled ? (
+                                                <Volume2 size={14} />
+                                            ) : (
+                                                <VolumeX size={14} />
+                                            )}
+                                            Paper Flip Sound
+                                        </span>
+                                        <span
+                                            className={`text-[10px] font-semibold uppercase tracking-wide ${
+                                                soundEnabled ? "text-pink-600" : theme.subText
+                                            }`}
+                                        >
+                                            {soundEnabled ? "On" : "Off"}
+                                        </span>
+                                    </button>
+
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setShowMoreMenu(false);
+                                            handleShare();
+                                        }}
+                                        className={`sm:hidden w-full flex items-center gap-2.5 px-3 py-2 rounded-xl font-medium transition-colors ${theme.btnHover}`}
+                                    >
+                                        <Share2 size={14} />
+                                        Share Issue
+                                    </button>
+
+                                    <div className={`h-px my-1 ${theme.divider}`} />
+
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setShowMoreMenu(false);
+                                            setShowShortcuts(true);
+                                        }}
+                                        className={`w-full flex items-center justify-between px-3 py-2 rounded-xl transition-colors ${theme.btnHover}`}
+                                    >
+                                        <span className="flex items-center gap-2.5 font-medium">
+                                            <Keyboard size={14} />
+                                            Keyboard Shortcuts
+                                        </span>
+                                        <span className={`text-[11px] font-mono ${theme.subText}`}>
+                                            ?
+                                        </span>
+                                    </button>
+                                </motion.div>
+                            )}
+                        </AnimatePresence>
+                    </div>
+
+                    {/* Fullscreen Toggle */}
                     <button
                         type="button"
                         onClick={toggleFullscreen}
-                        title={isFullscreen ? "Exit Fullscreen (F)" : "Fullscreen Mode (F)"}
-                        className={`p-2 rounded-xl transition-all ${theme.btnHover}`}
+                        title={isFullscreen ? "Exit fullscreen (F)" : "Fullscreen (F)"}
+                        aria-label={isFullscreen ? "Exit fullscreen" : "Enter fullscreen"}
+                        className={`p-2 rounded-xl transition-colors ${theme.btnHover}`}
                     >
-                        {isFullscreen ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+                        {isFullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
                     </button>
                 </div>
-            </div>
+            </header>
 
-            {/* Main 3D Interactive Book Stage */}
-            <div
+            {/* Maximized Reading Stage */}
+            <main
                 ref={stageRef}
                 onWheel={handleWheelStage}
                 onDoubleClick={handleDoubleClickStage}
@@ -878,70 +1011,100 @@ export default function FlipBookViewer({
                 onPointerMove={handlePointerMoveStage}
                 onPointerUp={handlePointerUpStage}
                 onPointerLeave={handlePointerUpStage}
-                className={`relative flex-grow flex items-center justify-center overflow-hidden ${
+                className={`relative flex-1 min-h-0 flex items-center justify-center overflow-hidden ${
                     zoom > 1 ? (isDraggingPan ? "cursor-grabbing" : "cursor-grab") : ""
                 }`}
             >
                 {/* Floating Left Navigation Arrow */}
-                <button
-                    type="button"
-                    onClick={flipPrev}
-                    disabled={currentPage <= 0}
-                    aria-label="Previous Page"
-                    className={`absolute left-2.5 sm:left-6 z-20 w-10 h-10 sm:w-12 sm:h-12 rounded-full border backdrop-blur-xl flex items-center justify-center transition-all duration-200 disabled:opacity-0 disabled:pointer-events-none hover:scale-110 active:scale-95 ${theme.sideArrow}`}
-                >
-                    <ChevronLeft size={22} />
-                </button>
+                {zoom <= 1 && (
+                    <button
+                        type="button"
+                        onClick={flipPrev}
+                        disabled={currentPage <= 0}
+                        aria-label="Previous Page"
+                        className={`absolute left-3 sm:left-5 z-20 w-10 h-10 sm:w-11 sm:h-11 rounded-full border backdrop-blur-md flex items-center justify-center transition-all duration-200 disabled:opacity-0 disabled:pointer-events-none hover:scale-105 active:scale-95 ${theme.sideArrow}`}
+                    >
+                        <ChevronLeft size={20} />
+                    </button>
+                )}
 
                 {/* Floating Right Navigation Arrow */}
-                <button
-                    type="button"
-                    onClick={flipNext}
-                    disabled={currentPage >= totalPages - 1}
-                    aria-label="Next Page"
-                    className={`absolute right-2.5 sm:right-6 z-20 w-10 h-10 sm:w-12 sm:h-12 rounded-full border backdrop-blur-xl flex items-center justify-center transition-all duration-200 disabled:opacity-0 disabled:pointer-events-none hover:scale-110 active:scale-95 ${theme.sideArrow}`}
-                >
-                    <ChevronRight size={22} />
-                </button>
+                {zoom <= 1 && (
+                    <button
+                        type="button"
+                        onClick={flipNext}
+                        disabled={currentPage >= totalPages - 1}
+                        aria-label="Next Page"
+                        className={`absolute right-3 sm:right-5 z-20 w-10 h-10 sm:w-11 sm:h-11 rounded-full border backdrop-blur-md flex items-center justify-center transition-all duration-200 disabled:opacity-0 disabled:pointer-events-none hover:scale-105 active:scale-95 ${theme.sideArrow}`}
+                    >
+                        <ChevronRight size={20} />
+                    </button>
+                )}
 
-                {/* Zoom Status Banner */}
+                {/* Contextual Top-Center Status Pill (Zoom or Auto-Flip only) */}
                 <AnimatePresence>
-                    {zoom > 1 && (
+                    {(zoom > 1 || isAutoPlaying) && (
                         <motion.div
-                            initial={{ opacity: 0, y: -12 }}
+                            initial={{ opacity: 0, y: -10 }}
                             animate={{ opacity: 1, y: 0 }}
-                            exit={{ opacity: 0, y: -12 }}
-                            className="absolute top-20 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2.5 bg-black/75 text-white px-4 py-1.5 rounded-full text-xs font-poppins backdrop-blur-xl border border-white/15 shadow-xl"
+                            exit={{ opacity: 0, y: -10 }}
+                            transition={{ duration: 0.18 }}
+                            className="absolute top-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2"
                         >
-                            <Hand size={13} className="text-pink-400" />
-                            <span>Zoomed {Math.round(zoom * 100)}% • Drag to pan</span>
-                            <button
-                                type="button"
-                                onClick={handleZoomReset}
-                                className="text-pink-400 hover:text-pink-300 font-semibold underline ml-1"
-                            >
-                                Reset
-                            </button>
+                            {zoom > 1 && (
+                                <div
+                                    className={`flex items-center gap-2 border px-3.5 py-1.5 rounded-full text-xs font-poppins backdrop-blur-xl ${theme.statusPill}`}
+                                >
+                                    <Hand size={13} className="text-pink-600" />
+                                    <span className="font-medium">
+                                        {Math.round(zoom * 100)}% · Drag to pan
+                                    </span>
+                                    <button
+                                        type="button"
+                                        onClick={handleZoomReset}
+                                        className="text-pink-600 hover:text-pink-700 font-semibold underline ml-0.5"
+                                    >
+                                        Reset
+                                    </button>
+                                </div>
+                            )}
+
+                            {isAutoPlaying && (
+                                <div
+                                    className={`flex items-center gap-2 border px-3.5 py-1.5 rounded-full text-xs font-poppins backdrop-blur-xl ${theme.statusPill}`}
+                                >
+                                    <span className="relative flex h-2 w-2">
+                                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-pink-400 opacity-75" />
+                                        <span className="relative inline-flex rounded-full h-2 w-2 bg-pink-600" />
+                                    </span>
+                                    <span className="font-medium">Auto-flipping</span>
+                                    <button
+                                        type="button"
+                                        onClick={() => setIsAutoPlaying(false)}
+                                        className="text-pink-600 hover:text-pink-700 font-semibold underline ml-0.5"
+                                    >
+                                        Pause
+                                    </button>
+                                </div>
+                            )}
                         </motion.div>
                     )}
                 </AnimatePresence>
 
-                {/* Subtle Interactive Corner Flip Hint on Front Cover */}
+                {/* Auto-Dismissing First-Visit Corner Hint */}
                 <AnimatePresence>
                     {showCornerHint && currentPage === 0 && totalPages > 1 && zoom === 1 && (
                         <motion.div
-                            initial={{ opacity: 0, y: 10 }}
+                            initial={{ opacity: 0, y: 8 }}
                             animate={{ opacity: 1, y: 0 }}
-                            exit={{ opacity: 0, y: 8 }}
-                            transition={{ delay: 0.4, duration: 0.35 }}
-                            className="absolute bottom-24 left-1/2 -translate-x-1/2 z-20 pointer-events-none"
+                            exit={{ opacity: 0, y: 6 }}
+                            transition={{ duration: 0.3 }}
+                            className="absolute bottom-[74px] left-1/2 -translate-x-1/2 z-20 pointer-events-none"
                         >
-                            <div className="bg-black/70 text-white/95 px-4 py-1.5 rounded-full text-xs font-poppins backdrop-blur-xl border border-white/15 shadow-xl flex items-center gap-2">
-                                <span className="relative flex h-2 w-2">
-                                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-pink-400 opacity-75" />
-                                    <span className="relative inline-flex rounded-full h-2 w-2 bg-pink-500" />
-                                </span>
-                                Drag any corner or use arrow keys to flip pages
+                            <div
+                                className={`border px-3.5 py-1.5 rounded-full text-xs font-poppins font-medium backdrop-blur-xl whitespace-nowrap ${theme.statusPill}`}
+                            >
+                                Drag a corner or use arrow keys to flip
                             </div>
                         </motion.div>
                     )}
@@ -949,45 +1112,45 @@ export default function FlipBookViewer({
 
                 {/* 3D Magazine Wrapper (Zoom + Pan + Smooth Closed-Cover Centering) */}
                 <div
-                    className="relative flex items-center justify-center transition-transform duration-300 ease-out"
+                    className="relative flex items-center justify-center transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]"
                     style={{
                         transform: `translate3d(${pan.x + closedCoverOffsetPx}px, ${pan.y}px, 0) scale(${zoom})`,
                         transformOrigin: "center center",
                     }}
                 >
-                    {/* Physical Studio Surface Contact Shadow */}
+                    {/* Soft Studio Contact Shadow */}
                     <div
-                        className="absolute -bottom-6 rounded-full pointer-events-none transition-all duration-500"
+                        className="absolute -bottom-5 rounded-full pointer-events-none transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]"
                         style={{
                             width: shadowWidth,
-                            height: 28,
+                            height: 22,
                             left: isFrontCoverClosed
                                 ? dims.pageWidth + dims.pageWidth * 0.04
                                 : isBackCoverClosed
                                 ? dims.pageWidth * 0.04
                                 : bookVisualWidth * 0.02,
                             background: theme.isLight
-                                ? "radial-gradient(ellipse at center, rgba(15, 23, 42, 0.28) 0%, rgba(15, 23, 42, 0.08) 55%, rgba(15, 23, 42, 0) 78%)"
-                                : "radial-gradient(ellipse at center, rgba(0, 0, 0, 0.72) 0%, rgba(0, 0, 0, 0.28) 55%, rgba(0, 0, 0, 0) 78%)",
+                                ? "radial-gradient(ellipse at center, rgba(15, 23, 42, 0.16) 0%, rgba(15, 23, 42, 0.05) 55%, rgba(15, 23, 42, 0) 80%)"
+                                : "radial-gradient(ellipse at center, rgba(0, 0, 0, 0.65) 0%, rgba(0, 0, 0, 0.24) 55%, rgba(0, 0, 0, 0) 80%)",
                             filter: "blur(6px)",
                         }}
                     />
 
                     {/* Magazine Book Container */}
                     <div
-                        className="relative rounded-[3px]"
+                        className="relative rounded-[2px]"
                         style={{
                             width: bookVisualWidth,
                             height: dims.pageHeight,
                             filter: theme.isLight
-                                ? "drop-shadow(0 20px 35px rgba(15, 23, 42, 0.18))"
-                                : "drop-shadow(0 26px 48px rgba(0, 0, 0, 0.6))",
+                                ? "drop-shadow(0 16px 32px rgba(15, 23, 42, 0.12))"
+                                : "drop-shadow(0 24px 44px rgba(0, 0, 0, 0.52))",
                         }}
                     >
-                        {/* Dynamic Physical 3D Left Page Stack Edge */}
+                        {/* Physical Archival Left Page Stack */}
                         {isBookOpenSpread && leftStackPx > 0 && (
                             <div
-                                className="flipbook-paper-stack-left absolute top-[3px] bottom-[3px] rounded-l-[2px] pointer-events-none transition-all duration-300"
+                                className="flipbook-paper-stack-left absolute top-[2px] bottom-[2px] rounded-l-[2px] pointer-events-none transition-all duration-300"
                                 style={{
                                     left: -leftStackPx,
                                     width: leftStackPx,
@@ -995,10 +1158,10 @@ export default function FlipBookViewer({
                             />
                         )}
 
-                        {/* Dynamic Physical 3D Right Page Stack Edge */}
+                        {/* Physical Archival Right Page Stack */}
                         {isBookOpenSpread && rightStackPx > 0 && (
                             <div
-                                className="flipbook-paper-stack-right absolute top-[3px] bottom-[3px] rounded-r-[2px] pointer-events-none transition-all duration-300"
+                                className="flipbook-paper-stack-right absolute top-[2px] bottom-[2px] rounded-r-[2px] pointer-events-none transition-all duration-300"
                                 style={{
                                     right: -rightStackPx,
                                     width: rightStackPx,
@@ -1006,18 +1169,18 @@ export default function FlipBookViewer({
                             />
                         )}
 
-                        {/* Realistic Center Binding Gutter & Specular Spine Crease */}
+                        {/* Soft Center Binding Gutter Shadow */}
                         {isBookOpenSpread && (
                             <div
-                                className="absolute top-0 bottom-0 left-1/2 -translate-x-1/2 w-8 z-20 pointer-events-none"
+                                className="absolute top-0 bottom-0 left-1/2 -translate-x-1/2 w-7 z-20 pointer-events-none"
                                 style={{
                                     background:
-                                        "linear-gradient(to right, rgba(0,0,0,0) 0%, rgba(0,0,0,0.16) 36%, rgba(0,0,0,0.32) 48%, rgba(255,255,255,0.18) 50%, rgba(0,0,0,0.32) 52%, rgba(0,0,0,0.16) 64%, rgba(0,0,0,0) 100%)",
+                                        "linear-gradient(to right, rgba(0,0,0,0) 0%, rgba(15,23,42,0.09) 36%, rgba(15,23,42,0.2) 48%, rgba(255,255,255,0.14) 50%, rgba(15,23,42,0.2) 52%, rgba(15,23,42,0.09) 64%, rgba(0,0,0,0) 100%)",
                                 }}
                             />
                         )}
 
-                        {/* Imperative StPageFlip Mount Host */}
+                        {/* Imperative StPageFlip Mount Host (must remain empty of React children) */}
                         <div
                             ref={bookMountRef}
                             className={`w-full h-full ${zoom > 1 ? "pointer-events-none" : ""}`}
@@ -1025,33 +1188,254 @@ export default function FlipBookViewer({
                     </div>
                 </div>
 
-                {/* Slide-Up Visual Thumbnail Overview Drawer */}
-                <AnimatePresence>
-                    {showThumbnails && (
-                        <motion.div
-                            initial={{ y: "100%", opacity: 0.5 }}
-                            animate={{ y: 0, opacity: 1 }}
-                            exit={{ y: "100%", opacity: 0.5 }}
-                            transition={{ type: "spring", damping: 28, stiffness: 320 }}
-                            className={`absolute inset-x-0 bottom-0 z-40 max-h-[68%] backdrop-blur-2xl border-t flex flex-col shadow-2xl ${theme.drawerBg}`}
+                {/* Minimal Floating Bottom Control Pill */}
+                <div className="absolute bottom-4 inset-x-3 sm:inset-x-6 z-20 flex justify-center pointer-events-none">
+                    <div
+                        className={`pointer-events-auto w-full max-w-2xl flex items-center justify-between gap-2 sm:gap-3 px-2.5 sm:px-3.5 py-1.5 rounded-2xl border backdrop-blur-xl transition-colors duration-300 ${theme.pillBg}`}
+                    >
+                        {/* Left: Compact Navigation & Clickable Page Counter */}
+                        <div className="flex items-center gap-0.5 shrink-0">
+                            <button
+                                type="button"
+                                onClick={() => goToPage(0)}
+                                disabled={currentPage <= 0}
+                                title="Front Cover (Home)"
+                                aria-label="First page"
+                                className={`hidden sm:inline-flex p-1.5 rounded-xl transition-colors disabled:opacity-30 disabled:pointer-events-none ${theme.btnHover}`}
+                            >
+                                <ChevronsLeft size={15} />
+                            </button>
+                            <button
+                                type="button"
+                                onClick={flipPrev}
+                                disabled={currentPage <= 0}
+                                title="Previous Page (←)"
+                                aria-label="Previous page"
+                                className={`p-1.5 rounded-xl transition-colors disabled:opacity-30 disabled:pointer-events-none ${theme.btnHover}`}
+                            >
+                                <ChevronLeft size={16} />
+                            </button>
+
+                            {isEditingPage ? (
+                                <form onSubmit={handlePageJumpSubmit} className="mx-1">
+                                    <input
+                                        type="number"
+                                        min={1}
+                                        max={totalPages}
+                                        autoFocus
+                                        value={pageInputValue}
+                                        onChange={(e) => setPageInputValue(e.target.value)}
+                                        onBlur={() => setIsEditingPage(false)}
+                                        placeholder={`${currentPage + 1}`}
+                                        className="w-16 px-2 py-1 text-center text-xs font-poppins font-semibold rounded-lg bg-pink-600/10 border border-pink-600 text-current outline-none"
+                                    />
+                                </form>
+                            ) : (
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setPageInputValue(String(currentPage + 1));
+                                        setIsEditingPage(true);
+                                    }}
+                                    title="Click to jump to a page"
+                                    className={`mx-0.5 px-2.5 py-1 rounded-xl border text-xs font-poppins font-semibold whitespace-nowrap transition-colors hover:border-pink-600/60 ${theme.chipBg}`}
+                                >
+                                    {pageLabel}
+                                </button>
+                            )}
+
+                            <button
+                                type="button"
+                                onClick={flipNext}
+                                disabled={currentPage >= totalPages - 1}
+                                title="Next Page (→)"
+                                aria-label="Next page"
+                                className={`p-1.5 rounded-xl transition-colors disabled:opacity-30 disabled:pointer-events-none ${theme.btnHover}`}
+                            >
+                                <ChevronRight size={16} />
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => goToPage(totalPages - 1)}
+                                disabled={currentPage >= totalPages - 1}
+                                title="Back Cover (End)"
+                                aria-label="Last page"
+                                className={`hidden sm:inline-flex p-1.5 rounded-xl transition-colors disabled:opacity-30 disabled:pointer-events-none ${theme.btnHover}`}
+                            >
+                                <ChevronsRight size={15} />
+                            </button>
+                        </div>
+
+                        {/* Center: Scrubber Track with Live Hover Thumbnail Preview */}
+                        <div
+                            ref={scrubberTrackRef}
+                            onMouseMove={handleScrubberMouseMove}
+                            onMouseLeave={() => setHoverPreview(null)}
+                            className="relative flex-1 hidden sm:flex items-center px-1.5 py-2"
                         >
-                            <div className="flex items-center justify-between px-5 py-3.5 border-b border-current/10">
-                                <div className="flex items-center gap-2.5 font-poppins text-sm font-semibold">
-                                    <LayoutGrid size={16} className="text-pink-500" />
+                            <AnimatePresence>
+                                {hoverPreview && pages[hoverPreview.pageIdx] && (
+                                    <motion.div
+                                        initial={{ opacity: 0, y: 6, scale: 0.94 }}
+                                        animate={{ opacity: 1, y: 0, scale: 1 }}
+                                        exit={{ opacity: 0, y: 4, scale: 0.94 }}
+                                        transition={{ duration: 0.12 }}
+                                        className="absolute bottom-full mb-3 -translate-x-1/2 pointer-events-none z-40"
+                                        style={{
+                                            left: `${Math.max(10, Math.min(90, hoverPreview.percent))}%`,
+                                        }}
+                                    >
+                                        <div
+                                            className={`border rounded-xl p-1.5 flex flex-col items-center ${theme.menuBg}`}
+                                        >
+                                            <div
+                                                className="w-20 bg-white rounded-md overflow-hidden shadow-sm border border-black/5"
+                                                style={{ aspectRatio: safeRatio }}
+                                            >
+                                                <img
+                                                    src={pages[hoverPreview.pageIdx]}
+                                                    alt={`Preview Page ${hoverPreview.pageIdx + 1}`}
+                                                    className="w-full h-full object-cover"
+                                                />
+                                            </div>
+                                            <span
+                                                className={`mt-1 text-[10px] font-poppins font-semibold ${theme.subText}`}
+                                            >
+                                                {hoverPreview.pageIdx === 0
+                                                    ? "Cover"
+                                                    : hoverPreview.pageIdx === totalPages - 1 &&
+                                                      totalPages > 1
+                                                    ? "Back"
+                                                    : `Page ${hoverPreview.pageIdx + 1}`}
+                                            </span>
+                                        </div>
+                                    </motion.div>
+                                )}
+                            </AnimatePresence>
+
+                            <div
+                                className={`relative w-full h-1 rounded-full overflow-hidden ${theme.trackBg}`}
+                            >
+                                <div
+                                    className="absolute inset-y-0 left-0 bg-pink-600 rounded-full transition-all duration-200"
+                                    style={{ width: `${progressPercent}%` }}
+                                />
+                            </div>
+
+                            <input
+                                type="range"
+                                aria-label="Scrub through magazine pages"
+                                min={0}
+                                max={Math.max(0, totalPages - 1)}
+                                value={currentPage}
+                                onChange={(e) => goToPage(Number(e.target.value))}
+                                className="flipbook-scrubber absolute inset-x-1.5 w-[calc(100%-0.75rem)] h-5 cursor-pointer"
+                            />
+                        </div>
+
+                        {/* Right: Compact Zoom Controls */}
+                        <div
+                            className={`hidden sm:flex items-center rounded-xl p-0.5 border shrink-0 ${theme.chipBg}`}
+                        >
+                            <button
+                                type="button"
+                                onClick={handleZoomOut}
+                                disabled={zoom <= 1}
+                                title="Zoom out (-)"
+                                aria-label="Zoom out"
+                                className={`p-1 rounded-lg transition-colors disabled:opacity-30 ${theme.btnHover}`}
+                            >
+                                <Minus size={13} />
+                            </button>
+                            <button
+                                type="button"
+                                onClick={handleZoomReset}
+                                title="Reset zoom (0)"
+                                className="px-1.5 text-[11px] font-poppins font-semibold min-w-[40px] text-center hover:text-pink-600 transition-colors"
+                            >
+                                {Math.round(zoom * 100)}%
+                            </button>
+                            <button
+                                type="button"
+                                onClick={handleZoomIn}
+                                disabled={zoom >= 2.75}
+                                title="Zoom in (+)"
+                                aria-label="Zoom in"
+                                className={`p-1 rounded-lg transition-colors disabled:opacity-30 ${theme.btnHover}`}
+                            >
+                                <Plus size={13} />
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </main>
+
+            {/* Ultra-Thin Bottom Hairline Reading Progress */}
+            <div className={`relative h-[2px] w-full shrink-0 ${theme.trackBg}`}>
+                <div
+                    className="h-full bg-pink-600 transition-all duration-300"
+                    style={{ width: `${progressPercent}%` }}
+                />
+            </div>
+
+            {/* Responsive Page Overview Drawer (Desktop Right Slide-Over / Mobile Bottom Sheet) */}
+            <AnimatePresence>
+                {showThumbnails && (
+                    <>
+                        <motion.div
+                            initial={{ opacity: 0 }}
+                            animate={{ opacity: 1 }}
+                            exit={{ opacity: 0 }}
+                            transition={{ duration: 0.2 }}
+                            onClick={() => setShowThumbnails(false)}
+                            className="fixed inset-0 z-40 bg-black/20 backdrop-blur-[1px]"
+                        />
+
+                        <motion.aside
+                            initial={isMobileViewport ? { y: "100%" } : { x: "100%" }}
+                            animate={isMobileViewport ? { y: 0 } : { x: 0 }}
+                            exit={isMobileViewport ? { y: "100%" } : { x: "100%" }}
+                            transition={{ type: "spring", damping: 32, stiffness: 360 }}
+                            aria-label="Page overview"
+                            className={`fixed z-50 flex flex-col border backdrop-blur-2xl shadow-2xl ${
+                                isMobileViewport
+                                    ? "inset-x-0 bottom-0 max-h-[72vh] rounded-t-3xl border-b-0"
+                                    : "inset-y-0 right-0 w-[340px] lg:w-[380px] border-y-0 border-r-0"
+                            } ${theme.drawerBg}`}
+                        >
+                            <div
+                                className={`flex items-center justify-between px-5 py-3.5 border-b shrink-0 ${
+                                    theme.isLight ? "border-stone-200/80" : "border-white/10"
+                                }`}
+                            >
+                                <div className="flex items-center gap-2 font-poppins text-sm font-semibold">
+                                    <LayoutGrid size={15} className="text-pink-600" />
                                     <span>All Pages</span>
-                                    <span className="px-2 py-0.5 rounded-full bg-pink-600/15 text-pink-500 text-xs font-bold">
+                                    <span
+                                        className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                                            theme.isLight
+                                                ? "bg-pink-50 text-pink-600"
+                                                : "bg-pink-600/20 text-pink-400"
+                                        }`}
+                                    >
                                         {totalPages}
                                     </span>
                                 </div>
                                 <button
                                     type="button"
                                     onClick={() => setShowThumbnails(false)}
+                                    aria-label="Close page overview"
                                     className={`p-1.5 rounded-xl transition-colors ${theme.btnHover}`}
                                 >
-                                    <X size={18} />
+                                    <X size={17} />
                                 </button>
                             </div>
-                            <div className="p-5 overflow-y-auto grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-4">
+
+                            <div
+                                className={`p-4 overflow-y-auto grid gap-4 ${
+                                    isMobileViewport ? "grid-cols-3" : "grid-cols-2"
+                                }`}
+                            >
                                 {pages.map((thumbSrc, idx) => {
                                     const isActive =
                                         idx === currentPage ||
@@ -1067,27 +1451,34 @@ export default function FlipBookViewer({
                                                 goToPage(idx);
                                                 setShowThumbnails(false);
                                             }}
-                                            className={`group relative flex flex-col items-center rounded-2xl p-2 transition-all ${
+                                            className={`group flex flex-col items-center rounded-2xl p-2 transition-all ${
                                                 isActive
-                                                    ? "bg-pink-600/20 ring-2 ring-pink-500 scale-[1.03]"
-                                                    : theme.isLight
-                                                    ? "hover:bg-slate-900/5"
-                                                    : "hover:bg-white/10"
+                                                    ? theme.isLight
+                                                        ? "bg-pink-50/80"
+                                                        : "bg-pink-600/15"
+                                                    : theme.thumbHover
                                             }`}
                                         >
-                                            <div className="w-full aspect-[1/1.414] bg-white rounded-lg overflow-hidden shadow-md relative">
+                                            <div
+                                                className={`w-full bg-white rounded-lg overflow-hidden shadow-sm transition-all ${
+                                                    isActive
+                                                        ? "ring-2 ring-pink-600 shadow-md"
+                                                        : "ring-1 ring-black/10 group-hover:ring-pink-600/40"
+                                                }`}
+                                                style={{ aspectRatio: safeRatio }}
+                                            >
                                                 <img
                                                     src={thumbSrc}
                                                     alt={`Page ${idx + 1}`}
                                                     loading="lazy"
-                                                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                                                    className="w-full h-full object-cover"
                                                 />
                                             </div>
                                             <span
-                                                className={`mt-2 text-[11px] font-poppins font-medium ${
+                                                className={`mt-2 text-[11px] font-poppins ${
                                                     isActive
-                                                        ? "text-pink-500 font-bold"
-                                                        : theme.subText
+                                                        ? "text-pink-600 font-semibold"
+                                                        : `${theme.subText} font-medium`
                                                 }`}
                                             >
                                                 {idx === 0
@@ -1100,273 +1491,80 @@ export default function FlipBookViewer({
                                     );
                                 })}
                             </div>
-                        </motion.div>
-                    )}
-                </AnimatePresence>
+                        </motion.aside>
+                    </>
+                )}
+            </AnimatePresence>
 
-                {/* Keyboard Shortcuts Modal */}
-                <AnimatePresence>
-                    {showShortcuts && (
-                        <motion.div
-                            initial={{ opacity: 0 }}
-                            animate={{ opacity: 1 }}
-                            exit={{ opacity: 0 }}
-                            className="absolute inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
-                            onClick={() => setShowShortcuts(false)}
-                        >
-                            <motion.div
-                                initial={{ scale: 0.94, opacity: 0 }}
-                                animate={{ scale: 1, opacity: 1 }}
-                                exit={{ scale: 0.94, opacity: 0 }}
-                                className="bg-[#111420] border border-white/12 text-white rounded-3xl p-6 max-w-sm w-full shadow-2xl space-y-4"
-                                onClick={(e) => e.stopPropagation()}
-                            >
-                                <div className="flex items-center justify-between border-b border-white/10 pb-3">
-                                    <div className="flex items-center gap-2">
-                                        <Keyboard size={18} className="text-pink-500" />
-                                        <h3 className="font-playfair font-bold text-lg">
-                                            Keyboard Shortcuts
-                                        </h3>
-                                    </div>
-                                    <button
-                                        type="button"
-                                        onClick={() => setShowShortcuts(false)}
-                                        className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition-colors"
-                                    >
-                                        <X size={18} />
-                                    </button>
-                                </div>
-                                <div className="space-y-2.5 text-xs font-poppins">
-                                    {[
-                                        ["← / →", "Flip Previous / Next Page"],
-                                        ["Home / End", "Jump to Cover / Back Cover"],
-                                        ["Space", "Play / Pause Auto-Flip"],
-                                        ["+ / - / 0", "Zoom In / Out / Reset"],
-                                        ["Ctrl + Scroll", "Smooth Mouse Wheel Zoom"],
-                                        ["Double-Click", "Quick Toggle Zoom"],
-                                        ["G", "Open Page Overview Grid"],
-                                        ["T", "Switch Studio Lighting Theme"],
-                                        ["M", "Mute / Unmute Paper Sound"],
-                                        ["F", "Toggle Fullscreen"],
-                                    ].map(([keyLabel, desc]) => (
-                                        <div
-                                            key={keyLabel}
-                                            className="flex items-center justify-between"
-                                        >
-                                            <span className="text-slate-300">{desc}</span>
-                                            <kbd className="px-2 py-1 bg-white/[0.07] border border-white/10 rounded-lg text-pink-400 font-mono text-[11px]">
-                                                {keyLabel}
-                                            </kbd>
-                                        </div>
-                                    ))}
-                                </div>
-                            </motion.div>
-                        </motion.div>
-                    )}
-                </AnimatePresence>
-            </div>
-
-            {/* Floating Bottom Glassmorphic Dock */}
-            <div className="absolute bottom-3.5 inset-x-3.5 sm:bottom-4 sm:inset-x-5 z-30 flex justify-center pointer-events-none">
-                <div
-                    className={`pointer-events-auto w-full max-w-4xl flex items-center justify-between gap-2 sm:gap-4 px-2.5 sm:px-4 py-2 rounded-2xl border backdrop-blur-2xl transition-all ${theme.dockBg}`}
-                >
-                    {/* Left: Page Navigation + Clickable Page-Jump Pill */}
-                    <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
-                        <button
-                            type="button"
-                            onClick={() => goToPage(0)}
-                            disabled={currentPage <= 0}
-                            title="Front Cover (Home)"
-                            className={`p-1.5 sm:p-2 rounded-xl transition-all disabled:opacity-25 disabled:pointer-events-none ${theme.btnHover}`}
-                        >
-                            <ChevronsLeft size={16} />
-                        </button>
-                        <button
-                            type="button"
-                            onClick={flipPrev}
-                            disabled={currentPage <= 0}
-                            title="Previous Page (←)"
-                            className={`p-1.5 sm:p-2 rounded-xl transition-all disabled:opacity-25 disabled:pointer-events-none ${theme.btnHover}`}
-                        >
-                            <ChevronLeft size={16} />
-                        </button>
-
-                        {/* Clickable Page Jump Input */}
-                        {isEditingPage ? (
-                            <form onSubmit={handlePageJumpSubmit} className="mx-1">
-                                <input
-                                    type="number"
-                                    min={1}
-                                    max={totalPages}
-                                    autoFocus
-                                    value={pageInputValue}
-                                    onChange={(e) => setPageInputValue(e.target.value)}
-                                    onBlur={() => setIsEditingPage(false)}
-                                    placeholder={`${currentPage + 1}`}
-                                    className="w-16 px-2 py-1 text-center text-xs font-poppins font-semibold rounded-lg bg-pink-600/20 border border-pink-500 text-current outline-none"
-                                />
-                            </form>
-                        ) : (
-                            <button
-                                type="button"
-                                onClick={() => {
-                                    setPageInputValue(String(currentPage + 1));
-                                    setIsEditingPage(true);
-                                }}
-                                title="Click to jump to a specific page"
-                                className={`mx-0.5 px-2.5 py-1 rounded-xl border text-xs font-poppins font-semibold whitespace-nowrap transition-colors hover:border-pink-500/60 ${theme.pillBg}`}
-                            >
-                                {pageLabel}
-                            </button>
-                        )}
-
-                        <button
-                            type="button"
-                            onClick={flipNext}
-                            disabled={currentPage >= totalPages - 1}
-                            title="Next Page (→)"
-                            className={`p-1.5 sm:p-2 rounded-xl transition-all disabled:opacity-25 disabled:pointer-events-none ${theme.btnHover}`}
-                        >
-                            <ChevronRight size={16} />
-                        </button>
-                        <button
-                            type="button"
-                            onClick={() => goToPage(totalPages - 1)}
-                            disabled={currentPage >= totalPages - 1}
-                            title="Back Cover (End)"
-                            className={`p-1.5 sm:p-2 rounded-xl transition-all disabled:opacity-25 disabled:pointer-events-none ${theme.btnHover}`}
-                        >
-                            <ChevronsRight size={16} />
-                        </button>
-                    </div>
-
-                    {/* Center: Interactive Timeline Scrubber with Live Hover Thumbnail Preview */}
-                    <div
-                        ref={scrubberTrackRef}
-                        onMouseMove={handleScrubberMouseMove}
-                        onMouseLeave={() => setHoverPreview(null)}
-                        className="relative flex-1 hidden md:flex items-center px-2 py-2"
+            {/* Theme-Aware Keyboard Shortcuts Modal */}
+            <AnimatePresence>
+                {showShortcuts && (
+                    <motion.div
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        exit={{ opacity: 0 }}
+                        className="fixed inset-0 z-50 bg-black/30 backdrop-blur-[2px] flex items-center justify-center p-4"
+                        onClick={() => setShowShortcuts(false)}
                     >
-                        {/* Live Floating Thumbnail Preview on Hover */}
-                        <AnimatePresence>
-                            {hoverPreview && pages[hoverPreview.pageIdx] && (
-                                <motion.div
-                                    initial={{ opacity: 0, y: 6, scale: 0.92 }}
-                                    animate={{ opacity: 1, y: 0, scale: 1 }}
-                                    exit={{ opacity: 0, y: 4, scale: 0.92 }}
-                                    transition={{ duration: 0.14 }}
-                                    className="absolute bottom-full mb-3.5 -translate-x-1/2 pointer-events-none z-50"
-                                    style={{
-                                        left: `${Math.max(10, Math.min(90, hoverPreview.percent))}%`,
-                                    }}
-                                >
-                                    <div className="bg-[#0e111b]/95 border border-white/15 rounded-xl p-1.5 shadow-2xl backdrop-blur-xl flex flex-col items-center">
-                                        <div className="w-20 aspect-[1/1.414] bg-white rounded-md overflow-hidden shadow-inner">
-                                            <img
-                                                src={pages[hoverPreview.pageIdx]}
-                                                alt={`Preview Page ${hoverPreview.pageIdx + 1}`}
-                                                className="w-full h-full object-cover"
-                                            />
-                                        </div>
-                                        <span className="mt-1 text-[10px] font-poppins font-semibold text-white/90">
-                                            {hoverPreview.pageIdx === 0
-                                                ? "Cover"
-                                                : hoverPreview.pageIdx === totalPages - 1
-                                                ? "Back Cover"
-                                                : `Page ${hoverPreview.pageIdx + 1}`}
-                                        </span>
-                                    </div>
-                                </motion.div>
-                            )}
-                        </AnimatePresence>
-
-                        {/* Track Background & Active Fill */}
-                        <div className="relative w-full h-1.5 rounded-full bg-current/15 overflow-hidden">
-                            <div
-                                className="absolute inset-y-0 left-0 bg-gradient-to-r from-pink-500 to-rose-500 rounded-full transition-all duration-200"
-                                style={{ width: `${progressPercent}%` }}
-                            />
-                        </div>
-
-                        <input
-                            type="range"
-                            aria-label="Scrub through magazine pages"
-                            min={0}
-                            max={Math.max(0, totalPages - 1)}
-                            value={currentPage}
-                            onChange={(e) => goToPage(Number(e.target.value))}
-                            className="flipbook-scrubber absolute inset-x-2 w-[calc(100%-1rem)] h-5 opacity-100 cursor-pointer"
-                        />
-                    </div>
-
-                    {/* Right: Zoom Controls + Pages Grid Trigger */}
-                    <div className="flex items-center gap-1.5 shrink-0">
-                        <div
-                            className={`hidden sm:flex items-center rounded-xl p-0.5 border ${theme.pillBg}`}
+                        <motion.div
+                            initial={{ scale: 0.96, opacity: 0 }}
+                            animate={{ scale: 1, opacity: 1 }}
+                            exit={{ scale: 0.96, opacity: 0 }}
+                            transition={{ duration: 0.16 }}
+                            className={`border rounded-3xl p-6 max-w-sm w-full space-y-4 ${theme.menuBg}`}
+                            onClick={(e) => e.stopPropagation()}
                         >
-                            <button
-                                type="button"
-                                onClick={handleZoomOut}
-                                disabled={zoom <= 1}
-                                title="Zoom Out (-)"
-                                className={`p-1.5 rounded-lg transition-all disabled:opacity-25 ${theme.btnHover}`}
+                            <div
+                                className={`flex items-center justify-between border-b pb-3 ${
+                                    theme.isLight ? "border-stone-200/80" : "border-white/10"
+                                }`}
                             >
-                                <ZoomOut size={14} />
-                            </button>
-                            <button
-                                type="button"
-                                onClick={handleZoomReset}
-                                title="Reset Zoom (0)"
-                                className="px-1.5 text-[11px] font-poppins font-semibold min-w-[42px] text-center hover:text-pink-500 transition-colors"
-                            >
-                                {Math.round(zoom * 100)}%
-                            </button>
-                            <button
-                                type="button"
-                                onClick={handleZoomIn}
-                                disabled={zoom >= 2.75}
-                                title="Zoom In (+)"
-                                className={`p-1.5 rounded-lg transition-all disabled:opacity-25 ${theme.btnHover}`}
-                            >
-                                <ZoomIn size={14} />
-                            </button>
-                            {zoom > 1 && (
+                                <div className="flex items-center gap-2">
+                                    <Keyboard size={17} className="text-pink-600" />
+                                    <h3 className="font-playfair font-bold text-lg">
+                                        Keyboard Shortcuts
+                                    </h3>
+                                </div>
                                 <button
                                     type="button"
-                                    onClick={handleZoomReset}
-                                    title="Reset Zoom"
-                                    className={`p-1.5 rounded-lg transition-all ${theme.btnHover}`}
+                                    onClick={() => setShowShortcuts(false)}
+                                    aria-label="Close shortcuts"
+                                    className={`p-1 rounded-xl transition-colors ${theme.btnHover}`}
                                 >
-                                    <RotateCcw size={13} />
+                                    <X size={17} />
                                 </button>
-                            )}
-                        </div>
-
-                        <button
-                            type="button"
-                            onClick={() => setShowThumbnails((prev) => !prev)}
-                            title="Toggle Page Overview (G)"
-                            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-poppins font-semibold transition-all ${
-                                showThumbnails
-                                    ? "bg-pink-600 text-white shadow-lg shadow-pink-600/35"
-                                    : "bg-pink-600/15 text-pink-500 hover:bg-pink-600 hover:text-white border border-pink-500/30"
-                            }`}
-                        >
-                            <LayoutGrid size={14} />
-                            <span className="hidden xs:inline sm:inline">Pages</span>
-                        </button>
-                    </div>
-                </div>
-            </div>
-
-            {/* Ultra-Thin Reading Progress Hairline at Very Bottom */}
-            <div className="absolute bottom-0 inset-x-0 h-[2.5px] bg-current/10 z-30 pointer-events-none">
-                <div
-                    className="h-full bg-gradient-to-r from-pink-500 via-rose-500 to-fuchsia-500 transition-all duration-300"
-                    style={{ width: `${progressPercent}%` }}
-                />
-            </div>
+                            </div>
+                            <div className="space-y-2.5 text-xs font-poppins">
+                                {[
+                                    ["← / →", "Flip Previous / Next Page"],
+                                    ["Home / End", "Jump to Cover / Back Cover"],
+                                    ["Space", "Play / Pause Auto-Flip"],
+                                    ["+ / - / 0", "Zoom In / Out / Reset"],
+                                    ["Ctrl + Scroll", "Smooth Mouse Wheel Zoom"],
+                                    ["Double-Click", "Quick Toggle Zoom"],
+                                    ["G", "Toggle Page Overview"],
+                                    ["T", "Switch Backdrop Theme"],
+                                    ["M", "Mute / Unmute Flip Sound"],
+                                    ["F", "Toggle Fullscreen"],
+                                    ["?", "Show Keyboard Shortcuts"],
+                                ].map(([keyLabel, desc]) => (
+                                    <div
+                                        key={keyLabel}
+                                        className="flex items-center justify-between gap-3"
+                                    >
+                                        <span className={theme.subText}>{desc}</span>
+                                        <kbd
+                                            className={`px-2 py-0.5 border rounded-lg font-mono text-[11px] shrink-0 ${theme.kbdBg}`}
+                                        >
+                                            {keyLabel}
+                                        </kbd>
+                                    </div>
+                                ))}
+                            </div>
+                        </motion.div>
+                    </motion.div>
+                )}
+            </AnimatePresence>
         </div>
     );
 }

@@ -18,7 +18,8 @@ import {
   Shield,
   BookOpen,
   Megaphone,
-  Image as ImageIcon
+  Image as ImageIcon,
+  Images
 } from "lucide-react";
 import { auth } from "@/lib/firebase";
 
@@ -117,6 +118,7 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
             <ul className="space-y-1">
                 {isAdmin && <NavItem href="/admin/users" icon={Users} label="Members & Users" />}
                 {isAdmin && <NavItem href="/admin/events" icon={Calendar} label="Events & Projects" />}
+                {isAdmin && <NavItem href="/admin/gallery" icon={Images} label="Gallery Collections" />}
                 
                 <NavItem href="/admin/oc-calls" icon={Megaphone} label="OC Calls" />
                 

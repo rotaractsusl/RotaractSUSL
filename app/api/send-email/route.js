@@ -1,5 +1,17 @@
 import { NextResponse } from "next/server";
-import { Resend } from "resend";
+import {
+  sendCloudflareEmail,
+  CloudflareEmailError,
+} from "@/lib/cloudflareEmail";
+
+function escapeHtml(value) {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
 
 export async function POST(request) {
   try {
@@ -64,17 +76,17 @@ export async function POST(request) {
             <div class="content">
               <div class="field">
                 <div class="label">From</div>
-                <div class="value">${data.name} (<a href="mailto:${data.email}">${data.email}</a>)</div>
+                <div class="value">${escapeHtml(data.name)} (<a href="mailto:${escapeHtml(data.email)}">${escapeHtml(data.email)}</a>)</div>
               </div>
               
               <div class="field">
                 <div class="label">Subject</div>
-                <div class="value">${data.subject}</div>
+                <div class="value">${escapeHtml(data.subject)}</div>
               </div>
 
               <div class="field">
                 <div class="label">Message</div>
-                <div class="value message-box">${data.message}</div>
+                <div class="value message-box">${escapeHtml(data.message)}</div>
               </div>
             </div>
             <div class="footer">
@@ -456,32 +468,36 @@ export async function POST(request) {
       );
     }
 
-    // Sending email through Resend
+    // Sending email through Cloudflare Email Sending REST API
     const from =
-      process.env.RESEND_FROM || "Rotaract SUSL <noreply@rotaractsusl.org>";
-    const resend = new Resend(process.env.RESEND_API_KEY);
+      process.env.CLOUDFLARE_EMAIL_FROM ||
+      "Rotaract SUSL <noreply@rotaractsusl.org>";
+    const contactOverride = (process.env.CLOUDFLARE_EMAIL_CONTACT_TO || "").trim();
+    const recipients =
+      template === "contact_us" && contactOverride ? [contactOverride] : toList;
 
-    const { data: sendData, error } = await resend.emails.send({
+    const sendResult = await sendCloudflareEmail({
       from,
-      to: toList,
-      reply_to: replyTo,
+      to: recipients,
+      replyTo,
       subject,
       html: htmlContent,
     });
 
-    if (error) {
-      console.error("Resend error:", error);
-      return NextResponse.json(
-        { error: error.message || "Failed to send email" },
-        { status: 500 }
-      );
-    }
-
     return NextResponse.json({
       message: "Email sent successfully",
-      id: sendData?.id || null,
+      id: sendResult.messageId,
+      delivered: sendResult.delivered,
+      queued: sendResult.queued,
     });
   } catch (error) {
+    if (error instanceof CloudflareEmailError) {
+      console.error("Cloudflare Email error:", error.message);
+      return NextResponse.json(
+        { error: error.message || "Failed to send email" },
+        { status: error.status || 500 }
+      );
+    }
     console.error("Error sending email:", error);
     return NextResponse.json(
       { error: "Failed to send email" },

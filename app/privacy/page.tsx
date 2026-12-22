@@ -170,13 +170,6 @@ export default function PrivacyPolicyPage() {
                     className="text-pink-600 font-medium hover:underline"
                   >
                     info@rotaractsusl.org
-                  </a>{" "}
-                  /{" "}
-                  <a
-                    href="mailto:rotaractsusl@gmail.com"
-                    className="text-pink-600 font-medium hover:underline"
-                  >
-                    rotaractsusl@gmail.com
                   </a>
                 </p>
               </div>

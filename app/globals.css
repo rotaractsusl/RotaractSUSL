@@ -31,7 +31,7 @@ body {
   }
 }
 
-/* 3D Magazine FlipBook Enhancements */
+/* 3D Magazine FlipBook — Editorial Studio Print Styling */
 .stf__wrapper {
   position: relative;
   width: 100%;
@@ -46,79 +46,79 @@ body {
 .stf__item {
   background-color: #ffffff;
   border-radius: 2px;
-  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.14);
+  box-shadow: 0 2px 14px rgba(15, 23, 42, 0.1);
 }
 
-/* Realistic glossy magazine paper curvature + center binding gutter shadow (Left page) */
+/* Soft printed paper curvature + subtle binding gutter shadow (Left page) */
 .stf__item.--left .flipbook-spine-overlay {
   background: linear-gradient(
     to left,
-    rgba(0, 0, 0, 0.34) 0%,
-    rgba(0, 0, 0, 0.16) 2.5%,
-    rgba(0, 0, 0, 0.05) 6%,
-    rgba(255, 255, 255, 0.14) 10%,
-    rgba(255, 255, 255, 0.04) 16%,
-    rgba(0, 0, 0, 0) 24%
+    rgba(15, 23, 42, 0.24) 0%,
+    rgba(15, 23, 42, 0.11) 2.5%,
+    rgba(15, 23, 42, 0.03) 5.5%,
+    rgba(255, 255, 255, 0.12) 8%,
+    rgba(255, 255, 255, 0.03) 13%,
+    rgba(0, 0, 0, 0) 18%
   );
   box-shadow:
-    inset 1px 0 0 rgba(255, 255, 255, 0.5),
-    inset 0 1px 0 rgba(255, 255, 255, 0.35),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.08);
+    inset 1px 0 0 rgba(255, 255, 255, 0.65),
+    inset 0 1px 0 rgba(255, 255, 255, 0.45),
+    inset 0 -1px 0 rgba(15, 23, 42, 0.06);
 }
 
-/* Realistic glossy magazine paper curvature + center binding gutter shadow (Right page) */
+/* Soft printed paper curvature + subtle binding gutter shadow (Right page) */
 .stf__item.--right .flipbook-spine-overlay {
   background: linear-gradient(
     to right,
-    rgba(0, 0, 0, 0.34) 0%,
-    rgba(0, 0, 0, 0.16) 2.5%,
-    rgba(0, 0, 0, 0.05) 6%,
-    rgba(255, 255, 255, 0.14) 10%,
-    rgba(255, 255, 255, 0.04) 16%,
-    rgba(0, 0, 0, 0) 24%
+    rgba(15, 23, 42, 0.24) 0%,
+    rgba(15, 23, 42, 0.11) 2.5%,
+    rgba(15, 23, 42, 0.03) 5.5%,
+    rgba(255, 255, 255, 0.12) 8%,
+    rgba(255, 255, 255, 0.03) 13%,
+    rgba(0, 0, 0, 0) 18%
   );
   box-shadow:
-    inset -1px 0 0 rgba(255, 255, 255, 0.5),
-    inset 0 1px 0 rgba(255, 255, 255, 0.35),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.08);
+    inset -1px 0 0 rgba(255, 255, 255, 0.65),
+    inset 0 1px 0 rgba(255, 255, 255, 0.45),
+    inset 0 -1px 0 rgba(15, 23, 42, 0.06);
 }
 
-/* Front & Back Cover glossy edge & subtle specular sheen */
+/* Front & Back Cover subtle satin finish */
 .stf__item[data-density="hard"] .flipbook-cover-sheen {
   background: linear-gradient(
     135deg,
-    rgba(255, 255, 255, 0.18) 0%,
-    rgba(255, 255, 255, 0.03) 35%,
-    rgba(0, 0, 0, 0) 55%,
-    rgba(0, 0, 0, 0.08) 100%
+    rgba(255, 255, 255, 0.14) 0%,
+    rgba(255, 255, 255, 0.02) 32%,
+    rgba(0, 0, 0, 0) 58%,
+    rgba(15, 23, 42, 0.05) 100%
   );
   box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.2),
-    inset 2px 0 6px rgba(0, 0, 0, 0.18);
+    inset 0 0 0 1px rgba(255, 255, 255, 0.22),
+    inset 2px 0 5px rgba(15, 23, 42, 0.1);
 }
 
-/* Layered paper edges for realistic physical page stack thickness */
+/* Warm archival layered paper edges for physical page stack thickness */
 .flipbook-paper-stack-left {
   background: repeating-linear-gradient(
     to right,
-    #f1f5f9 0px,
-    #cbd5e1 1px,
+    #f5f4f0 0px,
+    #d6d3cd 1px,
     #ffffff 2px
   );
-  box-shadow: -3px 4px 10px rgba(0, 0, 0, 0.35);
+  box-shadow: -2px 3px 8px rgba(15, 23, 42, 0.18);
 }
 
 .flipbook-paper-stack-right {
   background: repeating-linear-gradient(
     to left,
-    #f1f5f9 0px,
-    #cbd5e1 1px,
+    #f5f4f0 0px,
+    #d6d3cd 1px,
     #ffffff 2px
   );
-  box-shadow: 3px 4px 10px rgba(0, 0, 0, 0.35);
+  box-shadow: 2px 3px 8px rgba(15, 23, 42, 0.18);
 }
 
-/* Custom sleek range slider for flipbook scrubber */
+/* Refined minimal range slider for flipbook scrubber */
 .flipbook-scrubber {
   -webkit-appearance: none;
   appearance: none;
@@ -128,27 +128,33 @@ body {
 .flipbook-scrubber::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 14px;
-  height: 14px;
+  width: 12px;
+  height: 12px;
   border-radius: 9999px;
-  background: #ec4899;
+  background: #db2777;
   border: 2px solid #ffffff;
-  box-shadow: 0 0 12px rgba(236, 72, 153, 0.7);
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.25);
   cursor: pointer;
-  transition: transform 0.15s ease;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
 }
 
 .flipbook-scrubber::-webkit-slider-thumb:hover {
-  transform: scale(1.25);
+  transform: scale(1.22);
+  box-shadow: 0 2px 7px rgba(219, 39, 119, 0.4);
 }
 
 .flipbook-scrubber::-moz-range-thumb {
-  width: 14px;
-  height: 14px;
+  width: 12px;
+  height: 12px;
   border-radius: 9999px;
-  background: #ec4899;
+  background: #db2777;
   border: 2px solid #ffffff;
-  box-shadow: 0 0 12px rgba(236, 72, 153, 0.7);
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.25);
   cursor: pointer;
-  transition: transform 0.15s ease;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.flipbook-scrubber::-moz-range-thumb:hover {
+  transform: scale(1.22);
+  box-shadow: 0 2px 7px rgba(219, 39, 119, 0.4);
 }
