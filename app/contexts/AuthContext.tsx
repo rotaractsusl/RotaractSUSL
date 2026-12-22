@@ -28,6 +28,22 @@ const AuthContext = createContext<AuthContextType>({
   loading: true,
 });
 
+async function getDocByUidOrEmail(
+  collectionName: string,
+  uid: string,
+  email: string | null
+) {
+  const uidSnap = await getDoc(doc(db, collectionName, uid));
+  if (uidSnap.exists()) {
+    return uidSnap;
+  }
+  const normalizedEmail = email?.trim();
+  if (normalizedEmail) {
+    return await getDoc(doc(db, collectionName, normalizedEmail));
+  }
+  return uidSnap;
+}
+
 export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const [user, setUser] = useState<User | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
@@ -41,23 +57,37 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       if (currentUser) {
         setUser(currentUser);
         try {
-          // Check if user is an admin
-          const adminDoc = await getDoc(doc(db, "admins", currentUser.uid));
+          // Check if user is an admin (UID first, then email doc ID fallback)
+          const adminDoc = await getDocByUidOrEmail(
+            "admins",
+            currentUser.uid,
+            currentUser.email
+          );
           setIsAdmin(adminDoc.exists());
 
           // Check if user is a committee member
-          const committeeDoc = await getDoc(
-            doc(db, "executiveCommittee", currentUser.uid)
+          const committeeDoc = await getDocByUidOrEmail(
+            "executiveCommittee",
+            currentUser.uid,
+            currentUser.email
           );
           setIsCommittee(committeeDoc.exists());
 
           // Check if user is approved (in users collection)
-          const approvedDoc = await getDoc(doc(db, "users", currentUser.uid));
+          const approvedDoc = await getDocByUidOrEmail(
+            "users",
+            currentUser.uid,
+            currentUser.email
+          );
           let approved = approvedDoc.exists();
 
           // Auto-migrate legacy pending request if verified
           if (!approved && currentUser.emailVerified) {
-            const pendingDoc = await getDoc(doc(db, "pendingRequests", currentUser.uid));
+            const pendingDoc = await getDocByUidOrEmail(
+              "pendingRequests",
+              currentUser.uid,
+              currentUser.email
+            );
             if (pendingDoc.exists()) {
               const pendingData = pendingDoc.data();
               await setDoc(doc(db, "users", currentUser.uid), {
@@ -65,10 +95,10 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
                 uid: currentUser.uid,
                 position: "Member",
                 status: "active",
-                joinedAt: new Date()
+                joinedAt: new Date(),
               });
               try {
-                await deleteDoc(doc(db, "pendingRequests", currentUser.uid));
+                await deleteDoc(pendingDoc.ref);
               } catch {}
               approved = true;
             }

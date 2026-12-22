@@ -17,7 +17,8 @@ import {
   ChevronRight,
   Shield,
   BookOpen,
-  Megaphone 
+  Megaphone,
+  Image as ImageIcon
 } from "lucide-react";
 import { auth } from "@/lib/firebase";
 
@@ -130,6 +131,7 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
             <div>
             <p className="px-4 text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">Configuration</p>
             <ul className="space-y-1">
+                <NavItem href="/admin/hero-photos" icon={ImageIcon} label="Hero Photos" />
                 <NavItem href="/admin/leaderboard" icon={Users} label="Leaderboard" />
                 <NavItem href="/admin/monthly-stars" icon={Calendar} label="Monthly Stars" />
                 <NavItem href="/admin/settings" icon={Settings} label="System Settings" />

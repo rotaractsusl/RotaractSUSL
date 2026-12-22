@@ -8,6 +8,7 @@ import ProjectCarousel from "./components/ProjectCarousel";
 import Navbar from "./components/Navbar";
 import Footer from "./components/Footer";
 import MotionWrapper from "./components/MotionWrapper"; // Added animation wrapper
+import HeroSection from "./components/HeroSection";
 import { motion } from "framer-motion";
 
 // Firebase Imports
@@ -233,91 +234,7 @@ export default function Home() {
       <Navbar currentPage="home" />
 
       {/* Hero Section */}
-      <section className="relative min-h-[600px] lg:min-h-[750px] flex items-start px-4 lg:px-16 pt-10 lg:pt-14 pb-16">
-        <MotionWrapper className="max-w-[1440px] mx-auto w-full grid grid-cols-1 lg:grid-cols-2 gap-8 lg:gap-12 items-center">
-          {/* Left Content */}
-          <div className="space-y-6">
-            <h1 className="font-playfair font-medium text-4xl lg:text-5xl leading-tight">
-              <span className="text-text-pink-600">Serve. Grow. Lead.</span>
-              <br />
-              <span className="text-black text-3xl lg:text-4xl">
-                Make Your Mark.
-              </span>
-            </h1>
-
-            <p className="font-poppins text-[15px] text-[#343434] leading-relaxed max-w-lg">
-              We're the Rotaract Club of SUSL, a vibrant community of students
-              committed to creating lasting change, one project at a time. Dive
-              into our impactful service projects, sharpen your professional
-              skills, and connect with future leaders.{" "}
-              <span className="font-bold">
-                Your journey to global impact starts right here.
-              </span>
-            </p>
-
-            <div className="flex gap-4 pt-2">
-              <a
-                href="/about"
-                className="bg-pink-600 text-white px-6 py-3 rounded-full font-poppins font-medium text-sm hover:bg-opacity-90 text-center transition-transform hover:scale-105"
-              >
-                Learn More
-              </a>
-              <a
-                href="/join"
-                className="border border-black text-black px-6 py-3 rounded-full font-poppins font-medium text-sm hover:bg-black hover:text-white transition transition-transform hover:scale-105 text-center"
-              >
-                Join Us
-              </a>
-            </div>
-          </div>
-
-          {/* Right Images */}
-          <div className="relative h-[400px] lg:h-[500px]">
-            {/* Main Large Image - Top Left */}
-            <div className="absolute top-0 left-0 w-[65%] h-[60%] rounded-[59px] shadow-lg overflow-hidden z-10">
-              <img
-                src={images.imgImage1}
-                alt="Community"
-                className="w-full h-full object-cover"
-              />
-            </div>
-            {/* Bottom Right Image */}
-            <div className="absolute bottom-0 right-0 w-[48%] h-[35%] rounded-[44px] shadow-lg overflow-hidden z-20">
-              <img
-                src={images.decor1}
-                alt="Service"
-                className="w-full h-full object-cover"
-              />
-            </div>
-
-            {/* Middle Right Image - Overlapping */}
-            <div className="absolute top-[22%] right-[18%] w-[42%] h-[40%] rounded-[33px] shadow-lg overflow-hidden z-30">
-              <img
-                src={images.decor2}
-                alt="Fellowship"
-                className="w-full h-full object-cover"
-              />
-            </div>
-
-            {/* Decorative Dots */}
-            <img
-              src={images.imgEllipse1}
-              alt=""
-              className="absolute bottom-24 right-2 w-3 h-3 z-5"
-            />
-            <img
-              src={images.imgEllipse3}
-              alt=""
-              className="absolute bottom-20 right-6 w-2 h-2 z-5"
-            />
-            <img
-              src={images.imgEllipse2}
-              alt=""
-              className="absolute top-10 right-10 w-2.5 h-2.5 z-5"
-            />
-          </div>
-        </MotionWrapper>
-      </section>
+      <HeroSection />
 
       {/* Values Banner */}
       <section className="bg-pink-600 py-12 lg:py-16">
@@ -445,20 +362,20 @@ export default function Home() {
         <MotionWrapper className="max-w-6xl mx-auto px-4">
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-8 text-center">
             <div>
-              <p className="font-prata text-5xl text-text-pink-600 mb-2">1+</p>
+              <p className="font-prata text-5xl text-text-pink-600 mb-2">3+</p>
               <p className="font-poppins font-medium text-base text-black">
                 Years of Service
               </p>
             </div>
             <div>
-              <p className="font-prata text-5xl text-text-pink-600 mb-2">30+</p>
+              <p className="font-prata text-5xl text-text-pink-600 mb-2">100+</p>
               <p className="font-poppins font-medium text-base text-black">
                 Total Projects
               </p>
             </div>
             <div>
               <p className="font-prata text-5xl text-text-pink-600 mb-2">
-                800+
+                1000+
               </p>
               <p className="font-poppins font-medium text-base text-black">
                 Members

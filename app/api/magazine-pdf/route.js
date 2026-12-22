@@ -1,29 +1,6 @@
 import { NextResponse } from "next/server";
 
 /**
- * Extracts a Google Drive file ID if the URL is a Google Drive link.
- */
-function extractGoogleDriveFileId(rawUrl) {
-    try {
-        const url = new URL(rawUrl.trim());
-        if (!url.hostname.includes("drive.google.com") && !url.hostname.includes("docs.google.com")) {
-            return null;
-        }
-        const fileIdMatch = url.pathname.match(/\/file\/d\/([a-zA-Z0-9_-]+)/);
-        if (fileIdMatch && fileIdMatch[1]) {
-            return fileIdMatch[1];
-        }
-        const idParam = url.searchParams.get("id");
-        if (idParam) {
-            return idParam;
-        }
-        return null;
-    } catch {
-        return null;
-    }
-}
-
-/**
  * Checks if a byte buffer contains the "%PDF-" magic signature within the first 1024 bytes.
  */
 function hasPdfSignature(uint8Array) {
@@ -58,18 +35,8 @@ export async function GET(request) {
             return NextResponse.json({ error: "Invalid URL protocol" }, { status: 400 });
         }
 
-        const driveFileId = extractGoogleDriveFileId(targetUrl);
         const candidateUrls = [];
-
-        if (driveFileId) {
-            // Direct download endpoint that bypasses the Google Drive virus scan HTML page
-            candidateUrls.push(
-                `https://drive.usercontent.google.com/download?id=${driveFileId}&export=download&confirm=t`
-            );
-            candidateUrls.push(
-                `https://drive.google.com/uc?export=download&id=${driveFileId}&confirm=t`
-            );
-        } else if (parsedInput.hostname.includes("dropbox.com")) {
+        if (parsedInput.hostname.includes("dropbox.com")) {
             parsedInput.searchParams.set("dl", "1");
             candidateUrls.push(parsedInput.toString());
         } else {
@@ -104,9 +71,7 @@ export async function GET(request) {
         if (!pdfBytes) {
             return NextResponse.json(
                 {
-                    error: driveFileId
-                        ? "Google Drive did not return a PDF file. Make sure the file is a PDF and its sharing permission is set to 'Anyone with the link'."
-                        : `The URL did not return a valid PDF document (HTTP ${lastStatus}). Please upload the PDF file directly or provide a direct link to a .pdf file.`,
+                    error: `The URL did not return a valid PDF document (HTTP ${lastStatus}). Please upload the PDF file directly or provide a direct link to a .pdf file.`,
                 },
                 { status: 422 }
             );

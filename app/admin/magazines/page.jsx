@@ -5,10 +5,9 @@ import {
     collection,
     addDoc,
     getDocs,
-    getDoc,
-    setDoc,
     doc,
     deleteDoc,
+    deleteField,
     updateDoc,
     Timestamp,
     orderBy,
@@ -16,12 +15,6 @@ import {
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { convertPdfToImages, dataUrlToBlob, isValidPdfUrlCandidate } from "@/lib/pdfToImages";
-import {
-    AUTHORIZED_DRIVE_EMAIL,
-    connectGoogleDrivePopup,
-    getDriveSession,
-    clearDriveSession,
-} from "@/lib/googleDriveAuth";
 import {
     BookOpen,
     Upload,
@@ -35,11 +28,8 @@ import {
     Edit,
     FileText,
     Sparkles,
-    HardDrive,
+    Cloud,
     ExternalLink,
-    Settings2,
-    LogOut,
-    Save,
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { createPortal } from "react-dom";
@@ -53,13 +43,8 @@ export default function MagazineManagement() {
     const [magazines, setMagazines] = useState([]);
     const [loading, setLoading] = useState(true);
 
-    // Google Drive States
-    const [driveSession, setDriveSession] = useState(null);
-    const [driveConnecting, setDriveConnecting] = useState(false);
-    const [showDriveSettings, setShowDriveSettings] = useState(false);
-    const [driveFolderInput, setDriveFolderInput] = useState("");
-    const [savingDriveSettings, setSavingDriveSettings] = useState(false);
-    const [uploadToDrive, setUploadToDrive] = useState(true);
+    // Cloudflare R2 PDF Upload Toggle
+    const [uploadPdfToR2, setUploadPdfToR2] = useState(true);
 
     // Modal & Form States
     const [isModalOpen, setIsModalOpen] = useState(false);
@@ -88,21 +73,8 @@ export default function MagazineManagement() {
 
     useEffect(() => {
         setMounted(true);
-        setDriveSession(getDriveSession());
         fetchMagazines();
-        fetchDriveConfig();
     }, []);
-
-    const fetchDriveConfig = async () => {
-        try {
-            const snap = await getDoc(doc(db, "adminSettings", "googleDrive"));
-            if (snap.exists()) {
-                setDriveFolderInput(snap.data().folderUrl || snap.data().folderId || "");
-            }
-        } catch (error) {
-            console.error("Error fetching Google Drive config:", error);
-        }
-    };
 
     const fetchMagazines = async () => {
         setLoading(true);
@@ -118,54 +90,6 @@ export default function MagazineManagement() {
             console.error("Error fetching magazines:", error);
         }
         setLoading(false);
-    };
-
-    const handleConnectGoogleDrive = async () => {
-        setDriveConnecting(true);
-        try {
-            const session = await connectGoogleDrivePopup();
-            setDriveSession(getDriveSession() || session);
-            setUploadToDrive(true);
-            toast.success(`Connected to Google Drive (${session.email})`);
-        } catch (error) {
-            console.error("Google Drive connect error:", error);
-            if (error.code === "auth/popup-closed-by-user") {
-                toast.error("Google sign-in popup was closed.");
-            } else {
-                toast.error(error.message || "Failed to connect Google Drive.");
-            }
-        } finally {
-            setDriveConnecting(false);
-        }
-    };
-
-    const handleDisconnectGoogleDrive = () => {
-        clearDriveSession();
-        setDriveSession(null);
-        toast.info("Google Drive session disconnected.");
-    };
-
-    const handleSaveDriveFolder = async (e) => {
-        e.preventDefault();
-        setSavingDriveSettings(true);
-        try {
-            await setDoc(
-                doc(db, "adminSettings", "googleDrive"),
-                {
-                    folderUrl: driveFolderInput.trim(),
-                    folderId: driveFolderInput.trim(),
-                    updatedAt: Timestamp.now(),
-                },
-                { merge: true }
-            );
-            toast.success("Google Drive folder setting saved!");
-            setShowDriveSettings(false);
-        } catch (error) {
-            console.error("Error saving Drive folder:", error);
-            toast.error("Failed to save folder setting.");
-        } finally {
-            setSavingDriveSettings(false);
-        }
     };
 
     const handleInputChange = (e) => {
@@ -184,6 +108,7 @@ export default function MagazineManagement() {
         setSourceType("pdf_upload");
         setSelectedCoverFile(null);
         setSelectedPdfFile(null);
+        setUploadPdfToR2(true);
         if (coverInputRef.current) coverInputRef.current.value = "";
         if (pdfInputRef.current) pdfInputRef.current.value = "";
         setUploadMessage("");
@@ -223,7 +148,7 @@ export default function MagazineManagement() {
     };
 
     // Upload an array of rendered page Data URLs to Cloudflare R2 in parallel batches
-    const uploadRenderedPagesToR2 = async (pageDataUrls, startPct = 40, endPct = 85) => {
+    const uploadRenderedPagesToR2 = async (pageDataUrls, startPct = 40, endPct = 80) => {
         const uploadedUrls = new Array(pageDataUrls.length);
         const concurrency = 3;
         let completed = 0;
@@ -255,29 +180,19 @@ export default function MagazineManagement() {
         return uploadedUrls;
     };
 
-    // Upload original PDF to Google Drive via /api/google-drive/upload
-    const uploadPdfToGoogleDrive = async (pdfFile, issueTitle) => {
-        const activeSession = getDriveSession();
-        const form = new FormData();
-        form.append("file", pdfFile);
-        form.append("title", issueTitle);
-        if (activeSession?.accessToken) {
-            form.append("accessToken", activeSession.accessToken);
-        }
-        if (driveFolderInput.trim()) {
-            form.append("folderId", driveFolderInput.trim());
-        }
-
-        const res = await fetch("/api/google-drive/upload", {
-            method: "POST",
-            body: form,
+    // Upload original PDF directly to Cloudflare R2 (auto-presigns files > 3.5 MB)
+    const saveOriginalPdfToR2 = async (pdfFile, issueTitle) => {
+        const safeTitle = (issueTitle || "")
+            .trim()
+            .replace(/[\\/:*?"<>|]/g, "-")
+            .replace(/\s+/g, "-");
+        const fileName = safeTitle
+            ? `${safeTitle}.pdf`
+            : pdfFile.name || `magazine-${Date.now()}.pdf`;
+        return await uploadFileToR2(pdfFile, {
+            folder: "Magazines/PDFs",
+            fileName,
         });
-
-        const data = await res.json();
-        if (!res.ok) {
-            throw new Error(data.error || "Google Drive upload failed");
-        }
-        return data;
     };
 
     const handleSubmit = async (e) => {
@@ -298,7 +213,7 @@ export default function MagazineManagement() {
             }
         } else if (sourceType === "pdf_url") {
             if (!formData.pdfLink.trim()) {
-                toast.error("Please enter a valid PDF URL or Google Drive PDF link.");
+                toast.error("Please enter a valid PDF URL.");
                 return;
             }
             if (!editingId && !selectedCoverFile) {
@@ -307,28 +222,7 @@ export default function MagazineManagement() {
             }
         }
 
-        let cleanUrl = formData.pdfLink.trim();
-        if (cleanUrl.includes("drive.google.com/file/d/")) {
-            cleanUrl = cleanUrl.replace(/\/view(\?.*)?$/, "/preview");
-        }
-        const activeDriveSession = getDriveSession();
-        const shouldUploadDrive =
-            sourceType === "pdf_upload" &&
-            selectedPdfFile &&
-            uploadToDrive &&
-            (Boolean(activeDriveSession?.accessToken) || Boolean(driveFolderInput.trim()));
-
-        if (
-            sourceType === "pdf_upload" &&
-            selectedPdfFile &&
-            uploadToDrive &&
-            !activeDriveSession?.accessToken &&
-            !driveFolderInput.trim()
-        ) {
-            toast.warning(
-                `Google Drive is not connected for ${AUTHORIZED_DRIVE_EMAIL}. Publishing 3D pages without uploading PDF to Drive.`
-            );
-        }
+        const cleanUrl = formData.pdfLink.trim();
 
         setUploading(true);
         setUploadProgress(5);
@@ -337,7 +231,7 @@ export default function MagazineManagement() {
         try {
             let coverUrl = null;
             let uploadedPages = null;
-            let driveResult = null;
+            let r2PdfResult = null;
             let pageAspectRatio = existingMag?.pageAspectRatio || 0.7071;
 
             // 1. Render PDF pages to high-res 3D images & upload
@@ -355,24 +249,24 @@ export default function MagazineManagement() {
                 });
 
                 pageAspectRatio = rendered.aspectRatio || 0.7071;
-                uploadedPages = await uploadRenderedPagesToR2(rendered.pages, 40, 82);
+                uploadedPages = await uploadRenderedPagesToR2(rendered.pages, 40, 80);
 
                 if (!selectedCoverFile && !editingId && uploadedPages.length > 0) {
                     coverUrl = uploadedPages[0];
                 }
 
-                // 2. Upload original PDF to Google Drive
-                if (shouldUploadDrive) {
-                    setUploadProgress(86);
-                    setUploadMessage("Uploading PDF to Google Drive...");
+                // 2. Upload original PDF to Cloudflare R2
+                if (uploadPdfToR2) {
+                    setUploadProgress(84);
+                    setUploadMessage("Uploading original PDF to Cloudflare R2...");
                     try {
-                        driveResult = await uploadPdfToGoogleDrive(
+                        r2PdfResult = await saveOriginalPdfToR2(
                             selectedPdfFile,
-                            formData.title.trim()
+                            formData.title
                         );
-                    } catch (driveErr) {
-                        console.error("Google Drive upload failed:", driveErr);
-                        toast.error(`Google Drive upload skipped: ${driveErr.message}`);
+                    } catch (pdfErr) {
+                        console.error("Cloudflare R2 PDF upload failed:", pdfErr);
+                        toast.error(`PDF upload to Cloudflare R2 skipped: ${pdfErr.message}`);
                     }
                 }
             }
@@ -402,11 +296,10 @@ export default function MagazineManagement() {
                     magazineData.pageCount = uploadedPages.length;
                     magazineData.pageAspectRatio = pageAspectRatio;
                 }
-                if (driveResult) {
-                    magazineData.pdfUrl = driveResult.directPdfUrl;
-                    magazineData.driveFileId = driveResult.fileId;
-                    magazineData.driveWebViewLink = driveResult.webViewLink;
-                    magazineData.driveDownloadUrl = driveResult.webContentLink;
+                if (r2PdfResult) {
+                    magazineData.pdfUrl = r2PdfResult.url;
+                    magazineData.pdfKey = r2PdfResult.key;
+                    magazineData.pdfStorage = "r2";
                 }
             } else {
                 magazineData.pdfUrl = cleanUrl;
@@ -417,10 +310,20 @@ export default function MagazineManagement() {
             }
 
             if (editingId) {
-                await updateDoc(doc(db, "magazines", editingId), magazineData);
+                const firestorePayload =
+                    sourceType === "pdf_upload" && r2PdfResult
+                        ? {
+                              ...magazineData,
+                              driveFileId: deleteField(),
+                              driveWebViewLink: deleteField(),
+                              driveDownloadUrl: deleteField(),
+                          }
+                        : magazineData;
+
+                await updateDoc(doc(db, "magazines", editingId), firestorePayload);
                 toast.success(
-                    driveResult
-                        ? "Magazine updated & PDF uploaded to Google Drive!"
+                    r2PdfResult
+                        ? "Magazine updated & PDF saved to Cloudflare R2!"
                         : "Magazine updated successfully!"
                 );
                 setMagazines((prev) =>
@@ -429,6 +332,13 @@ export default function MagazineManagement() {
                             ? {
                                   ...m,
                                   ...magazineData,
+                                  ...(r2PdfResult
+                                      ? {
+                                            driveFileId: undefined,
+                                            driveWebViewLink: undefined,
+                                            driveDownloadUrl: undefined,
+                                        }
+                                      : {}),
                                   coverUrl: coverUrl || m.coverUrl,
                                   pages: uploadedPages || m.pages,
                               }
@@ -443,8 +353,8 @@ export default function MagazineManagement() {
                 const docRef = await addDoc(collection(db, "magazines"), magazineData);
                 setMagazines((prev) => [{ id: docRef.id, ...magazineData }, ...prev]);
                 toast.success(
-                    driveResult
-                        ? "3D Magazine published & PDF saved to Google Drive!"
+                    r2PdfResult
+                        ? "3D Magazine published & PDF saved to Cloudflare R2!"
                         : "3D Magazine published successfully!"
                 );
                 fetchMagazines();
@@ -480,8 +390,6 @@ export default function MagazineManagement() {
         }
     };
 
-    const isDriveConnected = Boolean(driveSession?.accessToken);
-
     return (
         <div className="space-y-8 max-w-7xl mx-auto pb-20">
             {/* Header */}
@@ -491,7 +399,7 @@ export default function MagazineManagement() {
                         Magazine Management
                     </h1>
                     <p className="text-gray-500 mt-1 font-medium">
-                        Publish interactive 3D page-flipping digital magazines &amp; archive PDFs to Google Drive.
+                        Publish interactive 3D page-flipping digital magazines &amp; archive original PDFs on Cloudflare R2.
                     </p>
                 </div>
                 <button
@@ -501,128 +409,6 @@ export default function MagazineManagement() {
                     <Plus size={20} /> Publish New Issue
                 </button>
             </header>
-
-            {/* Google Drive Connection Banner */}
-            <div className="bg-white rounded-2xl border border-gray-200/80 shadow-sm p-5">
-                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                    <div className="flex items-start sm:items-center gap-4">
-                        <div
-                            className={`w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 ${
-                                isDriveConnected
-                                    ? "bg-green-50 text-green-600 border border-green-200"
-                                    : "bg-blue-50 text-blue-600 border border-blue-200"
-                            }`}
-                        >
-                            <HardDrive size={24} />
-                        </div>
-                        <div>
-                            <div className="flex items-center gap-2 flex-wrap">
-                                <h2 className="font-bold text-gray-900 text-base">
-                                    Google Drive PDF Storage
-                                </h2>
-                                {isDriveConnected ? (
-                                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-green-100 text-green-700">
-                                        <CheckCircle size={12} /> Connected ({driveSession.email})
-                                    </span>
-                                ) : (
-                                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-700">
-                                        Not Connected
-                                    </span>
-                                )}
-                            </div>
-                            <p className="text-xs text-gray-500 mt-1">
-                                Special Google Login with Drive access restricted to{" "}
-                                <span className="font-mono font-semibold text-gray-700">
-                                    {AUTHORIZED_DRIVE_EMAIL}
-                                </span>
-                                . Uploaded PDFs are archived in the{" "}
-                                <span className="font-semibold text-gray-700">
-                                    RotaractSUSL Magazines
-                                </span>{" "}
-                                folder.
-                            </p>
-                        </div>
-                    </div>
-
-                    <div className="flex items-center gap-2.5 flex-wrap">
-                        <button
-                            type="button"
-                            onClick={() => setShowDriveSettings((s) => !s)}
-                            className="px-3.5 py-2 rounded-xl border border-gray-200 text-gray-700 hover:bg-gray-50 text-xs font-bold flex items-center gap-1.5 transition-colors"
-                        >
-                            <Settings2 size={15} />
-                            Folder Settings
-                        </button>
-
-                        {isDriveConnected ? (
-                            <button
-                                type="button"
-                                onClick={handleDisconnectGoogleDrive}
-                                className="px-4 py-2 rounded-xl border border-red-200 text-red-600 hover:bg-red-50 text-xs font-bold flex items-center gap-1.5 transition-colors"
-                            >
-                                <LogOut size={15} />
-                                Disconnect
-                            </button>
-                        ) : (
-                            <button
-                                type="button"
-                                onClick={handleConnectGoogleDrive}
-                                disabled={driveConnecting}
-                                className="px-4 py-2 bg-white border border-gray-300 hover:border-pink-500 hover:bg-pink-50/40 text-gray-900 rounded-xl text-xs font-bold shadow-sm flex items-center gap-2 transition-all disabled:opacity-60"
-                            >
-                                {driveConnecting ? (
-                                    <Loader2 className="animate-spin text-pink-600" size={15} />
-                                ) : (
-                                    <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true">
-                                        <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z" />
-                                        <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z" />
-                                        <path fill="#FBBC05" d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z" />
-                                        <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z" />
-                                    </svg>
-                                )}
-                                <span>
-                                    {driveConnecting
-                                        ? "Connecting..."
-                                        : `Connect Google Drive (${AUTHORIZED_DRIVE_EMAIL})`}
-                                </span>
-                            </button>
-                        )}
-                    </div>
-                </div>
-
-                {/* Collapsible Shared Folder Settings */}
-                {showDriveSettings && (
-                    <form
-                        onSubmit={handleSaveDriveFolder}
-                        className="mt-4 pt-4 border-t border-gray-100 flex flex-col sm:flex-row items-stretch sm:items-end gap-3"
-                    >
-                        <div className="flex-1">
-                            <label className="block text-xs font-bold text-gray-700 mb-1">
-                                Target Google Drive Folder URL or ID (Optional)
-                            </label>
-                            <input
-                                type="text"
-                                value={driveFolderInput}
-                                onChange={(e) => setDriveFolderInput(e.target.value)}
-                                placeholder="https://drive.google.com/drive/folders/... (leave blank to auto-create 'RotaractSUSL Magazines')"
-                                className="w-full px-3.5 py-2 border border-gray-200 rounded-xl text-sm focus:ring-2 focus:ring-pink-500 outline-none"
-                            />
-                        </div>
-                        <button
-                            type="submit"
-                            disabled={savingDriveSettings}
-                            className="px-4 py-2 bg-gray-900 text-white rounded-xl text-xs font-bold hover:bg-gray-800 transition-colors flex items-center justify-center gap-1.5 disabled:opacity-60"
-                        >
-                            {savingDriveSettings ? (
-                                <Loader2 className="animate-spin" size={14} />
-                            ) : (
-                                <Save size={14} />
-                            )}
-                            Save Folder
-                        </button>
-                    </form>
-                )}
-            </div>
 
             {/* Magazine Cards Grid */}
             {loading ? (
@@ -645,6 +431,11 @@ export default function MagazineManagement() {
                         const pageCount =
                             mag.pageCount ||
                             (Array.isArray(mag.pages) ? mag.pages.length : null);
+                        const isR2Pdf =
+                            mag.pdfStorage === "r2" ||
+                            (typeof mag.pdfUrl === "string" &&
+                                mag.pdfUrl.includes("media.rotaractsusl.org"));
+                        const hasValidPdfUrl = isValidPdfUrlCandidate(mag.pdfUrl);
 
                         return (
                             <div
@@ -663,11 +454,15 @@ export default function MagazineManagement() {
                                             <Sparkles size={11} />
                                             3D Flipbook{pageCount ? ` • ${pageCount}p` : ""}
                                         </span>
-                                        {mag.driveFileId && (
+                                        {isR2Pdf ? (
                                             <span className="bg-blue-600 text-white px-2.5 py-1 rounded-full text-[11px] font-bold shadow-sm inline-flex items-center gap-1">
-                                                <HardDrive size={11} /> Drive PDF
+                                                <Cloud size={11} /> R2 PDF
                                             </span>
-                                        )}
+                                        ) : hasValidPdfUrl ? (
+                                            <span className="bg-gray-800/85 text-white px-2.5 py-1 rounded-full text-[11px] font-bold shadow-sm inline-flex items-center gap-1">
+                                                <FileText size={11} /> PDF
+                                            </span>
+                                        ) : null}
                                     </div>
                                     <div className="absolute top-3 right-3 bg-white/90 backdrop-blur-sm px-3 py-1 rounded-full text-xs font-bold text-gray-700 shadow-sm">
                                         {mag.date
@@ -695,9 +490,9 @@ export default function MagazineManagement() {
                                             >
                                                 <BookOpen size={16} /> 3D Viewer
                                             </Link>
-                                            {(mag.driveWebViewLink || isValidPdfUrlCandidate(mag.pdfUrl)) && (
+                                            {hasValidPdfUrl && (
                                                 <a
-                                                    href={mag.driveWebViewLink || mag.pdfUrl}
+                                                    href={mag.pdfUrl}
                                                     target="_blank"
                                                     rel="noopener noreferrer"
                                                     className="text-blue-600 text-xs font-bold flex items-center gap-1 hover:underline"
@@ -857,7 +652,7 @@ export default function MagazineManagement() {
                                                         }`}
                                                     >
                                                         <LinkIcon size={14} />
-                                                        Direct PDF / Drive Link
+                                                        Direct PDF URL
                                                     </button>
                                                 </div>
                                             </div>
@@ -915,45 +710,34 @@ export default function MagazineManagement() {
                                                         )}
                                                     </div>
 
-                                                    {/* Google Drive Backup Toggle */}
-                                                    <div className="bg-blue-50/70 border border-blue-100 rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                                    {/* Cloudflare R2 Original PDF Backup Toggle */}
+                                                    <div className="bg-blue-50/70 border border-blue-100 rounded-xl p-3.5 flex flex-col gap-1">
                                                         <label className="flex items-center gap-2.5 cursor-pointer">
                                                             <input
                                                                 type="checkbox"
-                                                                checked={uploadToDrive}
+                                                                checked={uploadPdfToR2}
                                                                 onChange={(e) =>
-                                                                    setUploadToDrive(e.target.checked)
+                                                                    setUploadPdfToR2(e.target.checked)
                                                                 }
                                                                 className="w-4 h-4 accent-blue-600 rounded"
                                                             />
                                                             <span className="text-xs font-bold text-gray-800 flex items-center gap-1.5">
-                                                                <HardDrive
+                                                                <Cloud
                                                                     size={14}
                                                                     className="text-blue-600"
                                                                 />
-                                                                Upload original PDF to Google Drive (
-                                                                {AUTHORIZED_DRIVE_EMAIL})
+                                                                Save original PDF to Cloudflare R2 for direct download
                                                             </span>
                                                         </label>
-
-                                                        {!isDriveConnected && !driveFolderInput.trim() && (
-                                                            <button
-                                                                type="button"
-                                                                onClick={handleConnectGoogleDrive}
-                                                                disabled={driveConnecting}
-                                                                className="text-xs font-bold text-blue-700 hover:text-blue-900 underline shrink-0"
-                                                            >
-                                                                {driveConnecting
-                                                                    ? "Connecting..."
-                                                                    : "Connect Drive Now"}
-                                                            </button>
-                                                        )}
+                                                        <p className="text-[11px] text-gray-500 pl-6">
+                                                            Stored on Cloudflare R2 (up to 100 MB)
+                                                        </p>
                                                     </div>
                                                 </div>
                                             ) : (
                                                 <div>
                                                     <label className="block text-sm font-bold text-gray-700 mb-1.5">
-                                                        Direct PDF URL or Google Drive Share Link
+                                                        Direct PDF URL
                                                     </label>
                                                     <div className="relative">
                                                         <LinkIcon
@@ -966,7 +750,7 @@ export default function MagazineManagement() {
                                                             value={formData.pdfLink}
                                                             onChange={handleInputChange}
                                                             required
-                                                            placeholder="https://drive.google.com/file/d/.../view or https://.../issue.pdf"
+                                                            placeholder="https://media.rotaractsusl.org/Magazines/PDFs/issue.pdf or https://.../issue.pdf"
                                                             className="w-full pl-10 p-3 border border-gray-200 rounded-xl focus:ring-2 focus:ring-pink-500 outline-none transition-all text-sm"
                                                         />
                                                     </div>

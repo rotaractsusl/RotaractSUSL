@@ -246,10 +246,7 @@ export default function MagazineViewer({ params }) {
                         aspectRatio={pageAspectRatio}
                         title={magazine.title}
                         date={magazine.date}
-                        pdfUrl={
-                            magazine.driveDownloadUrl ||
-                            (isValidPdfUrlCandidate(magazine.pdfUrl) ? magazine.pdfUrl : "")
-                        }
+                        pdfUrl={isValidPdfUrlCandidate(magazine.pdfUrl) ? magazine.pdfUrl : ""}
                     />
                 ) : magazine.pdfUrl && !isValidPdfUrlCandidate(magazine.pdfUrl) ? (
                     <div className="flex-grow bg-white rounded-3xl shadow-xl border border-gray-200 overflow-hidden relative min-h-[82vh]">

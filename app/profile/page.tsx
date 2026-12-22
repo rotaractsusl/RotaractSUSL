@@ -239,19 +239,29 @@ function ProfileContent() {
             if (!user) { router.push("/login"); return; }
 
             try {
-                // 1. Get User Data
-                let userDoc = await getDoc(doc(db, "users", user.uid));
+                // 1. Get User Data (UID first, then email doc ID fallback)
+                const normalizedEmail = user.email?.trim() || "";
+                const getDocByUidOrEmail = async (collectionName: string) => {
+                    const uidSnap = await getDoc(doc(db, collectionName, user.uid));
+                    if (uidSnap.exists()) return uidSnap;
+                    if (normalizedEmail) {
+                        return await getDoc(doc(db, collectionName, normalizedEmail));
+                    }
+                    return uidSnap;
+                };
+
+                let userDoc = await getDocByUidOrEmail("users");
                 let data = userDoc.data();
                 let sourceCollection = "users";
 
                 if (!userDoc.exists()) {
-                    userDoc = await getDoc(doc(db, "executiveCommittee", user.uid));
+                    userDoc = await getDocByUidOrEmail("executiveCommittee");
                     data = userDoc.data();
                     sourceCollection = "executiveCommittee";
                 }
 
                 if (!userDoc.exists()) {
-                    const adminDoc = await getDoc(doc(db, "admins", user.uid));
+                    const adminDoc = await getDocByUidOrEmail("admins");
                     if (adminDoc.exists()) { router.push("/admin"); return; }
                     return;
                 }

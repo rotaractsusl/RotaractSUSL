@@ -1,5 +1,6 @@
 'use client';
 import React, { useState, useEffect } from 'react';
+import Link from 'next/link';
 import { images } from '../../assets/images';
 
 export default function Footer() {
@@ -106,10 +107,19 @@ export default function Footer() {
                 </div>
             </div>
 
-            <div className="border-t border-white pt-6">
-                <p className="font-poppins text-sm text-white text-center">
-                    © 2025 Rotaract Club of Sabaragamuwa University of Sri Lanka. All rights reserved.
+            <div className="border-t border-white pt-6 flex flex-col sm:flex-row items-center justify-between gap-3 max-w-7xl mx-auto">
+                <p className="font-poppins text-sm text-white text-center sm:text-left">
+                    © {new Date().getFullYear()} Rotaract Club of Sabaragamuwa University of Sri Lanka. All rights reserved.
                 </p>
+                <div className="flex items-center gap-4 font-poppins text-sm text-white">
+                    <Link href="/privacy" className="hover:text-pink-600 transition-colors">
+                        Privacy Policy
+                    </Link>
+                    <span className="opacity-50">|</span>
+                    <Link href="/terms" className="hover:text-pink-600 transition-colors">
+                        Terms of Service
+                    </Link>
+                </div>
             </div>
         </footer>
     );

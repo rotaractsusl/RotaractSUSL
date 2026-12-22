@@ -12,6 +12,8 @@ import {
     signInWithEmailAndPassword,
     signInWithPopup,
     GoogleAuthProvider,
+    getAdditionalUserInfo,
+    deleteUser,
     setPersistence,
     browserLocalPersistence,
     sendEmailVerification
@@ -19,12 +21,18 @@ import {
 import { doc, getDoc, setDoc, deleteDoc } from "firebase/firestore";
 import { auth, db } from "@/lib/firebase";
 import { useRouter, useSearchParams } from "next/navigation";
-import {
-    AUTHORIZED_DRIVE_EMAIL,
-    createAuthorizedDriveGoogleProvider,
-    storeDriveSession,
-    clearDriveSession
-} from "@/lib/googleDriveAuth";
+
+async function getDocByUidOrEmail(collectionName, uid, email) {
+    const uidSnap = await getDoc(doc(db, collectionName, uid));
+    if (uidSnap.exists()) {
+        return uidSnap;
+    }
+    const normalizedEmail = email?.trim();
+    if (normalizedEmail) {
+        return await getDoc(doc(db, collectionName, normalizedEmail));
+    }
+    return uidSnap;
+}
 
 function LoginContent() {
     const router = useRouter();
@@ -100,7 +108,7 @@ function LoginContent() {
             const userCredential = await signInWithEmailAndPassword(auth, email, password);
             const loggedInUser = userCredential.user;
 
-            const adminSnap = await getDoc(doc(db, "admins", loggedInUser.uid));
+            const adminSnap = await getDocByUidOrEmail("admins", loggedInUser.uid, loggedInUser.email);
             if (adminSnap.exists()) {
                 router.push("/admin");
                 return;
@@ -112,20 +120,20 @@ function LoginContent() {
                 return;
             }
 
-            const execSnap = await getDoc(doc(db, "executiveCommittee", loggedInUser.uid));
+            const execSnap = await getDocByUidOrEmail("executiveCommittee", loggedInUser.uid, loggedInUser.email);
             if (execSnap.exists()) {
                 router.push("/profile");
                 return;
             }
 
-            const userSnap = await getDoc(doc(db, "users", loggedInUser.uid));
+            const userSnap = await getDocByUidOrEmail("users", loggedInUser.uid, loggedInUser.email);
             if (userSnap.exists()) {
                 router.push("/profile");
                 return;
             }
 
             // Legacy fallback: check if user was registered in pendingRequests
-            const pendingSnap = await getDoc(doc(db, "pendingRequests", loggedInUser.uid));
+            const pendingSnap = await getDocByUidOrEmail("pendingRequests", loggedInUser.uid, loggedInUser.email);
             if (pendingSnap.exists()) {
                 const pendingData = pendingSnap.data();
                 const newUserData = {
@@ -137,7 +145,7 @@ function LoginContent() {
                 };
                 await setDoc(doc(db, "users", loggedInUser.uid), newUserData);
                 try {
-                    await deleteDoc(doc(db, "pendingRequests", loggedInUser.uid));
+                    await deleteDoc(pendingSnap.ref);
                 } catch {}
                 router.push("/profile");
                 return;
@@ -157,7 +165,7 @@ function LoginContent() {
         }
     };
 
-    const handleClubGoogleDriveLogin = async () => {
+    const handleGoogleLogin = async () => {
         setGoogleLoading(true);
         setError("");
         setSuccess("");
@@ -166,52 +174,71 @@ function LoginContent() {
 
         try {
             await setPersistence(auth, browserLocalPersistence);
-            const provider = createAuthorizedDriveGoogleProvider();
+            const provider = new GoogleAuthProvider();
+            provider.setCustomParameters({ prompt: "select_account" });
+
             const result = await signInWithPopup(auth, provider);
             const loggedInUser = result.user;
-            const signedEmail = (loggedInUser.email || "").toLowerCase();
+            const isNewUser = Boolean(getAdditionalUserInfo(result)?.isNewUser);
 
-            if (signedEmail !== AUTHORIZED_DRIVE_EMAIL) {
-                clearDriveSession();
-                await auth.signOut();
-                setError(
-                    `Access restricted: "${signedEmail}" is not authorized for this login. Please sign in with ${AUTHORIZED_DRIVE_EMAIL}.`
-                );
-                return;
-            }
-
-            const credential = GoogleAuthProvider.credentialFromResult(result);
-            if (credential?.accessToken) {
-                storeDriveSession(credential.accessToken, signedEmail);
-            }
-
-            const adminSnap = await getDoc(doc(db, "admins", loggedInUser.uid));
+            const adminSnap = await getDocByUidOrEmail("admins", loggedInUser.uid, loggedInUser.email);
             if (adminSnap.exists()) {
-                router.push("/admin/magazines");
-                return;
-            }
-
-            const execSnap = await getDoc(doc(db, "executiveCommittee", loggedInUser.uid));
-            if (execSnap.exists()) {
                 router.push("/admin");
                 return;
             }
 
-            const userSnap = await getDoc(doc(db, "users", loggedInUser.uid));
+            const execSnap = await getDocByUidOrEmail("executiveCommittee", loggedInUser.uid, loggedInUser.email);
+            if (execSnap.exists()) {
+                router.push("/profile");
+                return;
+            }
+
+            const userSnap = await getDocByUidOrEmail("users", loggedInUser.uid, loggedInUser.email);
             if (userSnap.exists()) {
                 router.push("/profile");
                 return;
             }
 
+            // Legacy fallback: check if user was registered in pendingRequests
+            const pendingSnap = await getDocByUidOrEmail("pendingRequests", loggedInUser.uid, loggedInUser.email);
+            if (pendingSnap.exists()) {
+                const pendingData = pendingSnap.data();
+                const newUserData = {
+                    ...pendingData,
+                    uid: loggedInUser.uid,
+                    position: "Member",
+                    status: "active",
+                    joinedAt: new Date()
+                };
+                await setDoc(doc(db, "users", loggedInUser.uid), newUserData);
+                try {
+                    await deleteDoc(pendingSnap.ref);
+                } catch {}
+                router.push("/profile");
+                return;
+            }
+
+            if (isNewUser) {
+                try {
+                    await deleteUser(loggedInUser);
+                } catch {
+                    await auth.signOut();
+                }
+            } else {
+                await auth.signOut();
+            }
+
             setError(
-                `Signed in as ${AUTHORIZED_DRIVE_EMAIL} (Google Drive connected), but this UID (${loggedInUser.uid}) is not registered in the "admins" Firestore collection yet.`
+                `We couldn't find an active Rotaract membership for "${loggedInUser.email || "this Google account"}". Please register on the Join page first.`
             );
         } catch (err) {
-            console.error("Club Google Drive login error:", err);
-            if (err.code === "auth/popup-closed-by-user") {
-                setError("Google sign-in popup was closed before completing.");
+            console.error("Google login error:", err);
+            if (err.code === "auth/popup-closed-by-user" || err.code === "auth/cancelled-popup-request") {
+                setError("Google sign-in was cancelled.");
+            } else if (err.code === "auth/popup-blocked") {
+                setError("Sign-in popup was blocked by your browser. Please allow popups for this site and try again.");
             } else if (err.code === "auth/account-exists-with-different-credential") {
-                setError("An account already exists with this email using a different sign-in method.");
+                setError("An account already exists with this email using a different sign-in method. Please log in with your email and password.");
             } else {
                 setError(err.message || "Google sign-in failed. Please try again.");
             }
@@ -315,7 +342,7 @@ function LoginContent() {
                         <div className="flex flex-col items-center gap-4 pt-6">
                             <button
                                 type="submit"
-                                disabled={loading}
+                                disabled={loading || googleLoading}
                                 className="bg-pink-600 text-white px-20 py-3.5 rounded-lg font-poppins font-medium text-lg hover:bg-[#b51b52] transition-all disabled:opacity-70 disabled:cursor-not-allowed flex items-center gap-2"
                             >
                                 {loading ? (
@@ -328,31 +355,19 @@ function LoginContent() {
                                 )}
                             </button>
 
-                            <p className="font-poppins text-sm text-gray-500 mt-4">
-                                Don&apos;t have an account?{' '}
-                                <Link href="/join" className="text-pink-600 font-semibold hover:underline">
-                                    Join the Club
-                                </Link>
-                            </p>
-                        </div>
-                    </form>
-
-                    {/* Special Official Club Account Login with Google Drive Access */}
-                    <div className="mt-10 pt-8 border-t border-gray-200">
-                        <div className="bg-gray-50 border border-gray-200 rounded-2xl p-5 flex flex-col sm:flex-row items-center justify-between gap-4">
-                            <div className="text-center sm:text-left">
-                                <p className="font-poppins font-semibold text-sm text-gray-900">
-                                    Official Club Account &amp; Google Drive Access
-                                </p>
-                                <p className="font-poppins text-xs text-gray-500 mt-0.5">
-                                    Restricted to <span className="font-mono text-pink-600 font-semibold">{AUTHORIZED_DRIVE_EMAIL}</span> for Magazine PDF Drive uploads.
-                                </p>
+                            <div className="flex items-center gap-3 w-full max-w-sm my-1">
+                                <div className="flex-1 h-px bg-gray-200" />
+                                <span className="font-poppins text-xs uppercase tracking-wider text-gray-400">
+                                    or
+                                </span>
+                                <div className="flex-1 h-px bg-gray-200" />
                             </div>
+
                             <button
                                 type="button"
-                                onClick={handleClubGoogleDriveLogin}
+                                onClick={handleGoogleLogin}
                                 disabled={googleLoading || loading}
-                                className="shrink-0 bg-white border border-gray-300 hover:border-pink-500 hover:bg-pink-50/40 text-gray-800 px-5 py-2.5 rounded-xl font-poppins font-semibold text-sm shadow-sm transition-all flex items-center gap-2.5 disabled:opacity-60 disabled:cursor-not-allowed"
+                                className="w-full max-w-sm bg-white border border-gray-300 hover:border-pink-500 hover:bg-pink-50/40 text-gray-800 px-6 py-3 rounded-xl font-poppins font-semibold text-sm shadow-sm transition-all flex items-center justify-center gap-2.5 disabled:opacity-60 disabled:cursor-not-allowed"
                             >
                                 {googleLoading ? (
                                     <Loader2 className="animate-spin text-pink-600" size={18} />
@@ -364,10 +379,17 @@ function LoginContent() {
                                         <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z" />
                                     </svg>
                                 )}
-                                <span>{googleLoading ? "Connecting..." : "Sign in with Google + Drive"}</span>
+                                <span>{googleLoading ? "Signing in with Google..." : "Continue with Google"}</span>
                             </button>
+
+                            <p className="font-poppins text-sm text-gray-500 mt-4">
+                                Don&apos;t have an account?{' '}
+                                <Link href="/join" className="text-pink-600 font-semibold hover:underline">
+                                    Join the Club
+                                </Link>
+                            </p>
                         </div>
-                    </div>
+                    </form>
                 </MotionWrapper>
             </main>
 

@@ -7,6 +7,11 @@ import {
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 
 export const MAX_UPLOAD_BYTES = 15 * 1024 * 1024; // 15 MB
+export const MAX_PDF_UPLOAD_BYTES = 100 * 1024 * 1024; // 100 MB
+
+export function getMaxUploadBytes(contentType: string): number {
+  return contentType === "application/pdf" ? MAX_PDF_UPLOAD_BYTES : MAX_UPLOAD_BYTES;
+}
 
 export const ALLOWED_MIME_TYPES = new Set([
   "image/jpeg",
@@ -48,6 +53,7 @@ const ALLOWED_ROOT_FOLDERS: Record<string, string> = {
   donations: "Donations",
   gallery: "Gallery",
   leaderboard: "Leaderboard",
+  hero: "Hero",
 };
 
 const IMAGE_EXTENSIONS = /\.(jpe?g|png|webp|gif|avif|svg)$/i;
@@ -247,15 +253,16 @@ export async function uploadBufferToR2({
   if (!buffer || buffer.byteLength === 0) {
     throw new R2ValidationError("File is empty.", 400);
   }
-  if (buffer.byteLength > MAX_UPLOAD_BYTES) {
-    throw new R2ValidationError(
-      `File exceeds the maximum allowed size of ${Math.round(MAX_UPLOAD_BYTES / (1024 * 1024))} MB.`,
-      413
-    );
-  }
 
   const config = getR2Config();
   const resolvedContentType = resolveContentType(fileName, contentType);
+  const maxBytes = getMaxUploadBytes(resolvedContentType);
+  if (buffer.byteLength > maxBytes) {
+    throw new R2ValidationError(
+      `File exceeds the maximum allowed size of ${Math.round(maxBytes / (1024 * 1024))} MB.`,
+      413
+    );
+  }
   const key = buildObjectKey(folder || "Projects/General", fileName, resolvedContentType);
   const client = getR2Client();
 
@@ -289,15 +296,15 @@ export async function createPresignedUploadUrl({
   fileSize?: number;
   expiresIn?: number;
 }): Promise<{ uploadUrl: string; url: string; key: string; contentType: string }> {
-  if (typeof fileSize === "number" && fileSize > MAX_UPLOAD_BYTES) {
+  const config = getR2Config();
+  const resolvedContentType = resolveContentType(fileName, contentType);
+  const maxBytes = getMaxUploadBytes(resolvedContentType);
+  if (typeof fileSize === "number" && fileSize > maxBytes) {
     throw new R2ValidationError(
-      `File exceeds the maximum allowed size of ${Math.round(MAX_UPLOAD_BYTES / (1024 * 1024))} MB.`,
+      `File exceeds the maximum allowed size of ${Math.round(maxBytes / (1024 * 1024))} MB.`,
       413
     );
   }
-
-  const config = getR2Config();
-  const resolvedContentType = resolveContentType(fileName, contentType);
   const key = buildObjectKey(folder || "Projects/General", fileName, resolvedContentType);
   const client = getR2Client();
 
@@ -308,7 +315,9 @@ export async function createPresignedUploadUrl({
     CacheControl: "public, max-age=31536000, immutable",
   });
 
-  const uploadUrl = await getSignedUrl(client, command, { expiresIn });
+  const effectiveExpiresIn =
+    resolvedContentType === "application/pdf" ? Math.max(expiresIn, 900) : expiresIn;
+  const uploadUrl = await getSignedUrl(client, command, { expiresIn: effectiveExpiresIn });
 
   return {
     uploadUrl,
