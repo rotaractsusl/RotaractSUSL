@@ -1,12 +1,12 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { doc, getDoc, setDoc } from "firebase/firestore";
+import { doc, getDoc, setDoc, deleteField } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import {
-    Save, Loader2, Smartphone, Globe, Mail,
+    Save, Loader2, Smartphone, Globe,
     Facebook, Instagram, Linkedin, Youtube, Music,
-    MessageSquare, Shield, Bell, LayoutGrid, CheckCircle2
+    Shield, Bell, LayoutGrid, CheckCircle2, Send
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 
@@ -33,13 +33,7 @@ export default function AdminSettings() {
         instagramUrl: "",
         linkedinUrl: "",
         tiktokUrl: "",
-        youtubeUrl: "",
-
-        // WAHA (WhatsApp HTTP API)
-        wahaApiUrl: "",
-        wahaApiKey: "",
-        wahaSession: "default",
-        wahaRecipient: ""
+        youtubeUrl: ""
     });
 
     useEffect(() => {
@@ -70,11 +64,7 @@ export default function AdminSettings() {
                 tiktokUrl: publicData.tiktokUrl || "",
                 youtubeUrl: publicData.youtubeUrl || "",
                 telegramBotToken: secureData.telegramBotToken || "",
-                telegramChatId: secureData.telegramChatId || "",
-                wahaApiUrl: secureData.wahaApiUrl || "",
-                wahaApiKey: secureData.wahaApiKey || secureData.inoutApiKey || "",
-                wahaSession: secureData.wahaSession || "default",
-                wahaRecipient: secureData.wahaRecipient || secureData.inoutPhoneNumber || ""
+                telegramChatId: secureData.telegramChatId || ""
             }));
         } catch (error) {
             console.error("Error fetching settings:", error);
@@ -104,14 +94,14 @@ export default function AdminSettings() {
             };
             await setDoc(doc(db, "reliefConfig", "website_settings"), publicData, { merge: true });
 
-            // 2. Save Secure Data
+            // 2. Save Secure Data (and clear deprecated WAHA fields if present)
             const secureData = {
                 telegramBotToken: settings.telegramBotToken,
                 telegramChatId: settings.telegramChatId,
-                wahaApiUrl: settings.wahaApiUrl,
-                wahaApiKey: settings.wahaApiKey,
-                wahaSession: settings.wahaSession,
-                wahaRecipient: settings.wahaRecipient
+                wahaApiUrl: deleteField(),
+                wahaApiKey: deleteField(),
+                wahaSession: deleteField(),
+                wahaRecipient: deleteField()
             };
             await setDoc(doc(db, "adminSettings", "secure"), secureData, { merge: true });
 
@@ -215,7 +205,7 @@ export default function AdminSettings() {
                                                         name="whatsappPhone"
                                                         value={settings.whatsappPhone}
                                                         onChange={handleChange}
-                                                        placeholder="+9477... or 9477...@c.us"
+                                                        placeholder="+94 77 123 4567"
                                                         className="w-full p-3 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none"
                                                     />
                                                 </div>
@@ -234,7 +224,7 @@ export default function AdminSettings() {
                                                     </div>
                                                     <div>
                                                         <h2 className="text-xl font-bold text-gray-900">Telegram Bot</h2>
-                                                        <p className="text-gray-500 text-sm">Receive instant alerts for new requests.</p>
+                                                        <p className="text-gray-500 text-sm">Receive instant alerts for new requests and contact messages.</p>
                                                     </div>
                                                 </div>
                                                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -257,82 +247,24 @@ export default function AdminSettings() {
                                                         />
                                                     </div>
                                                 </div>
-                                            </div>
-
-                                            {/* WAHA (WhatsApp) */}
-                                            <div className="bg-white p-8 rounded-2xl shadow-sm border border-gray-100 space-y-6">
-                                                <div className="flex items-center gap-4 border-b border-gray-100 pb-6">
-                                                    <div className="p-3 bg-green-100 text-green-600 rounded-xl">
-                                                        <MessageSquare size={24} />
-                                                    </div>
-                                                    <div>
-                                                        <h2 className="text-xl font-bold text-gray-900">WAHA (WhatsApp)</h2>
-                                                        <p className="text-gray-500 text-sm">Use your WAHA server to send WhatsApp notifications.</p>
-                                                    </div>
-                                                </div>
-                                                <div className="grid grid-cols-1 gap-6">
-                                                    <div>
-                                                        <label className="block text-sm font-bold text-gray-700 mb-2">WAHA API Key (optional)</label>
-                                                        <input
-                                                            type="password"
-                                                            name="wahaApiKey"
-                                                            value={settings.wahaApiKey}
-                                                            onChange={handleChange}
-                                                            placeholder="Optional if your WAHA instance is open or IP-restricted"
-                                                            className="w-full p-3 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none font-mono text-sm"
-                                                        />
-                                                    </div>
-                                                    <div>
-                                                        <label className="block text-sm font-bold text-gray-700 mb-2">Recipient (phone or chatId)</label>
-                                                        <input
-                                                            name="wahaRecipient"
-                                                            value={settings.wahaRecipient}
-                                                            onChange={handleChange}
-                                                            placeholder="+9477... or 9477...@c.us"
-                                                            className="w-full p-3 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none font-mono text-sm"
-                                                        />
-                                                        <p className="text-xs text-gray-400 mt-1">Use E.164 phone or a full WAHA chatId.</p>
-                                                    </div>
-                                                </div>
-                                                    <div>
-                                                        <label className="block text-sm font-bold text-gray-700 mb-2">WAHA API URL</label>
-                                                        <input
-                                                            name="wahaApiUrl"
-                                                            value={settings.wahaApiUrl}
-                                                            onChange={handleChange}
-                                                            placeholder="http://localhost:3000"
-                                                            className="w-full p-3 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none font-mono text-sm"
-                                                        />
-                                                    </div>
-                                                    <div>
-                                                        <label className="block text-sm font-bold text-gray-700 mb-2">WAHA Session</label>
-                                                        <input
-                                                            name="wahaSession"
-                                                            value={settings.wahaSession}
-                                                            onChange={handleChange}
-                                                            placeholder="default"
-                                                            className="w-full p-3 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none font-mono text-sm"
-                                                        />
-                                                        <p className="text-xs text-gray-400 mt-1">Usually <code>default</code> unless you configured another session.</p>
-                                                    </div>
 
                                                 <div className="flex justify-end pt-4 border-t border-gray-100">
                                                     <div className="flex flex-wrap gap-2 justify-end">
                                                         <button
                                                             type="button"
-                                                            onClick={() => handleTestNotification('waha')}
+                                                            onClick={() => handleTestNotification('telegram')}
                                                             disabled={testLoading}
-                                                            className="flex items-center gap-2 text-green-600 bg-green-50 hover:bg-green-100 px-4 py-2 rounded-lg font-medium text-sm transition-colors"
+                                                            className="flex items-center gap-2 text-blue-600 bg-blue-50 hover:bg-blue-100 px-4 py-2 rounded-lg font-medium text-sm transition-colors disabled:opacity-60"
                                                         >
-                                                            {testLoading ? <Loader2 className="animate-spin" size={16} /> : <MessageSquare size={16} />}
-                                                            Send Test WAHA
+                                                            {testLoading ? <Loader2 className="animate-spin" size={16} /> : <Send size={16} />}
+                                                            Send Test Telegram
                                                         </button>
 
                                                         <button
                                                             type="button"
                                                             onClick={() => handleTestNotification('verified_join')}
                                                             disabled={testLoading}
-                                                            className="flex items-center gap-2 text-blue-700 bg-blue-50 hover:bg-blue-100 px-4 py-2 rounded-lg font-medium text-sm transition-colors"
+                                                            className="flex items-center gap-2 text-blue-700 bg-blue-50 hover:bg-blue-100 px-4 py-2 rounded-lg font-medium text-sm transition-colors disabled:opacity-60"
                                                         >
                                                             {testLoading ? <Loader2 className="animate-spin" size={16} /> : <Bell size={16} />}
                                                             Test Verified Join Notification
@@ -421,14 +353,13 @@ export default function AdminSettings() {
     );
 
     async function handleTestNotification(provider) {
-        // validate settings
-        if (provider === 'waha' && (!settings.wahaApiUrl || !settings.wahaRecipient)) {
-            const msg = "Please save WAHA settings first!";
+        if (provider === 'telegram' && (!settings.telegramBotToken || !settings.telegramChatId)) {
+            const msg = "Please save Telegram Bot Token and Chat ID first!";
             setToast({ show: true, message: msg, type: "error" });
             return;
         }
-        if (provider === 'verified_join' && (!settings.telegramBotToken && !settings.wahaApiUrl)) {
-            const msg = "Please configure Telegram or WAHA first!";
+        if (provider === 'verified_join' && (!settings.telegramBotToken || !settings.telegramChatId)) {
+            const msg = "Please configure Telegram first!";
             setToast({ show: true, message: msg, type: "error" });
             return;
         }
@@ -446,6 +377,7 @@ export default function AdminSettings() {
                         department: "Department of Computing and Information Systems"
                     }
                     : {
+                        type: 'telegram_test',
                         fullName: "Test Admin",
                         email: "test@rotaractsusl.org",
                         contact: "+94700000000",
@@ -474,7 +406,7 @@ export default function AdminSettings() {
                         const details = failedErrors[0];
                         setToast({
                             show: true,
-                            message: `Verified join test partial success (${successCount} ok). WAHA/Telegram error: ${details}`,
+                            message: `Verified join test failed. Telegram error: ${details}`,
                             type: "error"
                         });
                         return;
@@ -484,9 +416,8 @@ export default function AdminSettings() {
                         ? `Verified join test sent (${successCount} channel(s) succeeded).`
                         : "Verified join test request processed.";
                 } else {
-                    // Find the success message for the requested provider
-                    const resultMsg = data.results?.find(r => r.status === 'fulfilled' && String(r.value).includes(provider === 'waha' ? 'WAHA' : 'Telegram'))?.value;
-                    msg = resultMsg || `${provider === 'waha' ? 'WhatsApp (WAHA)' : 'Telegram'} test sent! Check your device.`;
+                    const resultMsg = data.results?.find(r => r.status === 'fulfilled' && String(r.value).includes('Telegram'))?.value;
+                    msg = resultMsg || "Telegram test sent! Check your device.";
                 }
 
                 setToast({ show: true, message: msg, type: "success" });
@@ -499,7 +430,6 @@ export default function AdminSettings() {
             setToast({ show: true, message: msg, type: "error" });
         } finally {
             setTestLoading(false);
-            // Clear toast after 5s
             setTimeout(() => setToast(prev => ({ ...prev, show: false })), 5000);
         }
     }

@@ -11,7 +11,6 @@ import {
   LogOut,
   Menu,
   X,
-  FileText,
   Heart,
   Settings,
   ChevronRight,
@@ -123,7 +122,6 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
                 <NavItem href="/admin/oc-calls" icon={Megaphone} label="OC Calls" />
                 
                 {isAdmin && <NavItem href="/admin/magazines" icon={BookOpen} label="Magazines" />}
-                {isAdmin && <NavItem href="/admin/project-details" icon={FileText} label="Project Reports" />}
             </ul>
             </div>
         )}

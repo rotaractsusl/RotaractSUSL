@@ -7,7 +7,7 @@ export default function TestNotification() {
     const [loading, setLoading] = useState(false);
     const [result, setResult] = useState(null);
 
-    const handleTest = async (provider) => {
+    const handleTest = async () => {
         setLoading(true);
         setResult(null);
         try {
@@ -15,12 +15,13 @@ export default function TestNotification() {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
+                    type: "telegram_test",
                     fullName: "Test User",
                     email: "test@example.com",
                     contact: "0771234567",
                     faculty: "Testing Faculty",
                     department: "Debug Dept",
-                    provider
+                    provider: "telegram"
                 })
             });
 
@@ -41,25 +42,17 @@ export default function TestNotification() {
         <div className="p-8 max-w-md mx-auto bg-white rounded-xl shadow-md border border-gray-200 mt-10">
             <h1 className="text-xl font-bold text-gray-800 mb-4">Test Notifications</h1>
             <p className="text-sm text-gray-600 mb-6">
-                Send a test message to verify your configuration. Ensure you have saved your settings in the Admin Panel first.
+                Send a test message to verify your Telegram configuration. Ensure you have saved your settings in the Admin Panel first.
             </p>
 
             <div className="grid grid-cols-1 gap-3">
                 <button
-                    onClick={() => handleTest('telegram')}
+                    onClick={handleTest}
                     disabled={loading}
                     className="w-full flex items-center justify-center gap-2 bg-blue-500 text-white py-3 rounded-lg font-semibold hover:bg-blue-600 transition disabled:opacity-50"
                 >
                     {loading ? <Loader2 className="animate-spin" size={20} /> : <Send size={20} />}
                     Test Telegram
-                </button>
-                <button
-                    onClick={() => handleTest('waha')}
-                    disabled={loading}
-                    className="w-full flex items-center justify-center gap-2 bg-green-600 text-white py-3 rounded-lg font-semibold hover:bg-green-700 transition disabled:opacity-50"
-                >
-                    {loading ? <Loader2 className="animate-spin" size={20} /> : <Send size={20} />}
-                    Test WAHA (WhatsApp)
                 </button>
             </div>
 

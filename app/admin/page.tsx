@@ -179,7 +179,7 @@ export default function AdminDashboard() {
                     value={stats.completedEvents} 
                     icon={CheckCircle} 
                     color="bg-green-500" 
-                    link="/admin/project-details"
+                    link="/admin/events?tab=completed"
                     subtext="Successfully executed"
                 />
                 <StatCard 
