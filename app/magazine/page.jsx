@@ -1,14 +1,38 @@
 'use client';
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
+import { useRouter } from "next/navigation";
 import { db } from "@/lib/firebase";
 import { collection, onSnapshot, query, orderBy } from "firebase/firestore";
 import { images } from '../../assets/images.js'; // Assuming you have a default image
 import Footer from "../components/Footer.jsx";
 import NavBar from "../components/Navbar.jsx";
 import Link from 'next/link';
-import { BookOpen, Calendar, ArrowRight } from 'lucide-react';
+import { BookOpen, Calendar, ArrowRight, Download, Loader2 } from 'lucide-react';
+import { toast } from 'sonner';
 import MotionWrapper from '../components/MotionWrapper';
+
+const MAGAZINE_RETURN_STATE_KEY = 'rotaract_magazine_return_state';
+const MAGAZINE_RESTORE_NOW_KEY = 'rotaract_magazine_restore_now';
+const MAGAZINE_FROM_LIST_KEY = 'rotaract_magazine_from_list';
+
+let cachedMagazinesList = null;
+
+function readPendingMagazineScrollY() {
+    if (typeof window === 'undefined' || !cachedMagazinesList) return null;
+    try {
+        if (sessionStorage.getItem(MAGAZINE_RESTORE_NOW_KEY) !== '1') return null;
+        const raw = sessionStorage.getItem(MAGAZINE_RETURN_STATE_KEY);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed.scrollY === 'number') {
+            return parsed.scrollY;
+        }
+    } catch {
+        // Ignore storage errors
+    }
+    return null;
+}
 
 const getSpecialTag = (magazine) => {
     if (magazine.specialTag) return magazine.specialTag.trim();
@@ -16,8 +40,63 @@ const getSpecialTag = (magazine) => {
 };
 
 export default function MagazinePage() {
-    const [magazines, setMagazines] = useState([]);
-    const [loading, setLoading] = useState(true);
+    const router = useRouter();
+    const [initialScrollY] = useState(() => readPendingMagazineScrollY());
+    const [magazines, setMagazines] = useState(() => cachedMagazinesList || []);
+    const [loading, setLoading] = useState(() => cachedMagazinesList === null);
+    const [downloadingId, setDownloadingId] = useState(null);
+    const pendingScrollYRef = useRef(initialScrollY);
+
+    const handleDownloadMagazine = async (mag) => {
+        if (!mag?.pdfUrl || downloadingId) return;
+        const safeName =
+            (mag.title || 'Rotaract-SUSL-Magazine')
+                .trim()
+                .replace(/[^a-zA-Z0-9\s_-]/g, '')
+                .replace(/\s+/g, '-') || 'Rotaract-SUSL-Magazine';
+        const fileName = safeName.toLowerCase().endsWith('.pdf') ? safeName : `${safeName}.pdf`;
+
+        try {
+            setDownloadingId(mag.id);
+            const toastId = toast.loading(`Downloading ${fileName}...`);
+            const res = await fetch(mag.pdfUrl);
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            const blob = await res.blob();
+            const pdfBlob =
+                blob.type === 'application/pdf'
+                    ? blob
+                    : new Blob([blob], { type: 'application/pdf' });
+            const objectUrl = URL.createObjectURL(pdfBlob);
+            const link = document.createElement('a');
+            link.href = objectUrl;
+            link.download = fileName;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            setTimeout(() => URL.revokeObjectURL(objectUrl), 1500);
+            toast.success('Magazine PDF downloaded!', { id: toastId });
+        } catch (err) {
+            console.error('Direct PDF download failed, opening in new tab:', err);
+            toast.dismiss();
+            window.open(mag.pdfUrl, '_blank', 'noopener,noreferrer');
+        } finally {
+            setDownloadingId(null);
+        }
+    };
+
+    const handleOpenMagazine = (magId) => {
+        try {
+            sessionStorage.setItem(
+                MAGAZINE_RETURN_STATE_KEY,
+                JSON.stringify({ scrollY: window.scrollY })
+            );
+            sessionStorage.setItem(MAGAZINE_FROM_LIST_KEY, '1');
+            sessionStorage.removeItem(MAGAZINE_RESTORE_NOW_KEY);
+        } catch {
+            // Ignore storage errors
+        }
+        router.push(`/magazine/${magId}`);
+    };
 
     useEffect(() => {
         // Assuming 'magazines' collection exists. If not, this will just return empty for now.
@@ -27,7 +106,27 @@ export default function MagazinePage() {
                 id: doc.id,
                 ...doc.data()
             }));
+            cachedMagazinesList = list;
             setMagazines(list);
+
+            if (pendingScrollYRef.current === null) {
+                try {
+                    if (sessionStorage.getItem(MAGAZINE_RESTORE_NOW_KEY) === '1') {
+                        const raw = sessionStorage.getItem(MAGAZINE_RETURN_STATE_KEY);
+                        if (raw) {
+                            const parsed = JSON.parse(raw);
+                            if (parsed && typeof parsed.scrollY === 'number') {
+                                pendingScrollYRef.current = parsed.scrollY;
+                            }
+                        }
+                    } else {
+                        sessionStorage.removeItem(MAGAZINE_RETURN_STATE_KEY);
+                        sessionStorage.removeItem(MAGAZINE_FROM_LIST_KEY);
+                    }
+                } catch {
+                    // Ignore storage errors
+                }
+            }
             setLoading(false);
         }, (error) => {
             console.error("Error fetching magazines:", error);
@@ -35,6 +134,45 @@ export default function MagazinePage() {
         });
         return () => unsubscribe();
     }, []);
+
+    useEffect(() => {
+        if (loading || magazines.length === 0 || pendingScrollYRef.current === null) {
+            return;
+        }
+        const targetY = pendingScrollYRef.current;
+        let raf1 = 0;
+        let raf2 = 0;
+        let timer = 0;
+
+        const applyScroll = () => {
+            window.scrollTo({ top: targetY, behavior: 'instant' });
+        };
+
+        applyScroll();
+        raf1 = window.requestAnimationFrame(() => {
+            applyScroll();
+            raf2 = window.requestAnimationFrame(() => {
+                applyScroll();
+            });
+        });
+        timer = window.setTimeout(() => {
+            applyScroll();
+            pendingScrollYRef.current = null;
+            try {
+                sessionStorage.removeItem(MAGAZINE_RETURN_STATE_KEY);
+                sessionStorage.removeItem(MAGAZINE_RESTORE_NOW_KEY);
+                sessionStorage.removeItem(MAGAZINE_FROM_LIST_KEY);
+            } catch {
+                // Ignore storage errors
+            }
+        }, 80);
+
+        return () => {
+            window.cancelAnimationFrame(raf1);
+            window.cancelAnimationFrame(raf2);
+            window.clearTimeout(timer);
+        };
+    }, [loading, magazines.length]);
 
     return (
         <div className="bg-gray-100 min-h-screen flex flex-col">
@@ -111,6 +249,12 @@ export default function MagazinePage() {
                                         <div className="absolute inset-0 bg-black/0 group-hover:bg-black/30 transition-colors duration-300 flex items-center justify-center opacity-0 group-hover:opacity-100">
                                             <Link
                                                 href={`/magazine/${mag.id}`}
+                                                onClick={(e) => {
+                                                    if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0) {
+                                                        e.preventDefault();
+                                                        handleOpenMagazine(mag.id);
+                                                    }
+                                                }}
                                                 className="bg-white text-pink-600 px-6 py-3 rounded-full font-poppins font-bold text-sm transform translate-y-4 group-hover:translate-y-0 transition-all duration-300 flex items-center gap-2"
                                             >
                                                 <BookOpen size={18} /> Read Now
@@ -138,14 +282,35 @@ export default function MagazinePage() {
                                         <div className="mt-auto pt-4 border-t border-gray-100 flex justify-between items-center">
                                             <Link
                                                 href={`/magazine/${mag.id}`}
+                                                onClick={(e) => {
+                                                    if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0) {
+                                                        e.preventDefault();
+                                                        handleOpenMagazine(mag.id);
+                                                    }
+                                                }}
                                                 className="text-gray-900 font-poppins font-medium text-sm flex items-center gap-2 hover:text-pink-600 transition-colors"
                                             >
                                                 Read Online <ArrowRight size={16} />
                                             </Link>
-                                            {/* Optional Download Button if needed */}
-                                            {/* <button className="text-gray-400 hover:text-pink-600 transition-colors">
-                                                <Download size={20} />
-                                            </button> */}
+                                            {mag.pdfUrl && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleDownloadMagazine(mag)}
+                                                    disabled={downloadingId !== null}
+                                                    title="Download PDF"
+                                                    aria-label={`Download ${mag.title} PDF`}
+                                                    className="inline-flex items-center gap-1.5 text-xs font-poppins font-semibold text-gray-600 hover:text-pink-600 disabled:opacity-50 px-3 py-1.5 rounded-full border border-gray-200 hover:border-pink-300 hover:bg-pink-50/50 transition-colors"
+                                                >
+                                                    {downloadingId === mag.id ? (
+                                                        <Loader2 size={14} className="animate-spin" />
+                                                    ) : (
+                                                        <Download size={14} />
+                                                    )}
+                                                    <span>
+                                                        {downloadingId === mag.id ? 'Downloading...' : 'PDF'}
+                                                    </span>
+                                                </button>
+                                            )}
                                         </div>
                                     </div>
                                 </MotionWrapper>

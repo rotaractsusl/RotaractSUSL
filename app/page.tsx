@@ -16,6 +16,9 @@ import { db } from "@/lib/firebase";
 import { collection, onSnapshot, query } from "firebase/firestore";
 import { resolveMediaUrl } from "@/lib/mediaUrl";
 
+// Toggle to temporarily show/hide the "Our Service Stars" section on the homepage
+const SHOW_SERVICE_STARS = false;
+
 export default function Home() {
   // --- 1. State & Data Fetching Logic ---
   type Project = {
@@ -157,6 +160,7 @@ export default function Home() {
     useState<MonthlyStar | null>(null);
   const [rotaractorFlyerIndex, setRotaractorFlyerIndex] = useState(0);
   useEffect(() => {
+    if (!SHOW_SERVICE_STARS) return;
     // Fetch monthly stars from Firestore
     const fetchMonthlyStars = async () => {
       const { getDocs, collection } = await import("firebase/firestore");
@@ -609,6 +613,7 @@ export default function Home() {
       </section>
 
       {/* Service Stars */}
+      {SHOW_SERVICE_STARS && (
       <section className="bg-[#eeeeee] py-16 lg:py-24">
         <MotionWrapper className="max-w-7xl mx-auto px-4 text-center">
           <h2 className="font-playfair font-medium text-4xl lg:text-5xl text-black mb-4">
@@ -695,6 +700,7 @@ export default function Home() {
           </div>
         </MotionWrapper>
       </section>
+      )}
 
       {/* Leadership Section */}
       <section id="leadership" className="bg-[#e9e9e9] py-16 lg:py-24">

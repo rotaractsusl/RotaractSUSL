@@ -30,6 +30,7 @@ import {
     X,
     Hand,
     Check,
+    Loader2,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -180,6 +181,7 @@ export default function FlipBookViewer({
     date = "",
     pdfUrl = "",
     backHref = "/magazine",
+    onBack = null,
 }) {
     const containerRef = useRef(null);
     const stageRef = useRef(null);
@@ -208,6 +210,7 @@ export default function FlipBookViewer({
     const [isAutoPlaying, setIsAutoPlaying] = useState(false);
     const [showThumbnails, setShowThumbnails] = useState(false);
     const [showShortcuts, setShowShortcuts] = useState(false);
+    const [downloadingPdf, setDownloadingPdf] = useState(false);
     const [showMoreMenu, setShowMoreMenu] = useState(false);
     const [isFullscreen, setIsFullscreen] = useState(false);
     const [themeKey, setThemeKey] = useState("paper");
@@ -710,6 +713,43 @@ export default function FlipBookViewer({
         return 0;
     }, [isSpreadMode, totalPages, isFrontCoverClosed, isBackCoverClosed, dims.pageWidth]);
 
+    const handleDownloadPdf = async () => {
+        if (!pdfUrl || downloadingPdf) return;
+        const safeName =
+            (title || "Rotaract-SUSL-Magazine")
+                .trim()
+                .replace(/[^a-zA-Z0-9\s_-]/g, "")
+                .replace(/\s+/g, "-") || "Rotaract-SUSL-Magazine";
+        const fileName = safeName.toLowerCase().endsWith(".pdf") ? safeName : `${safeName}.pdf`;
+
+        try {
+            setDownloadingPdf(true);
+            const toastId = toast.loading(`Downloading ${fileName}...`);
+            const res = await fetch(pdfUrl);
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            const blob = await res.blob();
+            const pdfBlob =
+                blob.type === "application/pdf"
+                    ? blob
+                    : new Blob([blob], { type: "application/pdf" });
+            const objectUrl = URL.createObjectURL(pdfBlob);
+            const link = document.createElement("a");
+            link.href = objectUrl;
+            link.download = fileName;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            setTimeout(() => URL.revokeObjectURL(objectUrl), 1500);
+            toast.success("Magazine PDF downloaded!", { id: toastId });
+        } catch (err) {
+            console.error("Direct PDF download failed, opening in new tab:", err);
+            toast.dismiss();
+            window.open(pdfUrl, "_blank", "noopener,noreferrer");
+        } finally {
+            setDownloadingPdf(false);
+        }
+    };
+
     const handleShare = async () => {
         const shareUrl = typeof window !== "undefined" ? window.location.href : "";
         if (navigator.share) {
@@ -772,14 +812,26 @@ export default function FlipBookViewer({
             >
                 {/* Left: Back + Issue Identity */}
                 <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-                    <Link
-                        href={backHref}
-                        aria-label="Back to Magazine Library"
-                        className={`inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-xl text-xs font-poppins font-medium transition-colors shrink-0 ${theme.btnHover}`}
-                    >
-                        <ArrowLeft size={16} />
-                        <span className="hidden sm:inline">Library</span>
-                    </Link>
+                    {onBack ? (
+                        <button
+                            type="button"
+                            onClick={onBack}
+                            aria-label="Back to Magazine Library"
+                            className={`inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-xl text-xs font-poppins font-medium transition-colors shrink-0 ${theme.btnHover}`}
+                        >
+                            <ArrowLeft size={16} />
+                            <span className="hidden sm:inline">Library</span>
+                        </button>
+                    ) : (
+                        <Link
+                            href={backHref}
+                            aria-label="Back to Magazine Library"
+                            className={`inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-xl text-xs font-poppins font-medium transition-colors shrink-0 ${theme.btnHover}`}
+                        >
+                            <ArrowLeft size={16} />
+                            <span className="hidden sm:inline">Library</span>
+                        </Link>
+                    )}
 
                     <div className={`w-px h-5 shrink-0 ${theme.divider}`} />
 
@@ -842,16 +894,24 @@ export default function FlipBookViewer({
 
                     {/* Download Original PDF */}
                     {pdfUrl && (
-                        <a
-                            href={pdfUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            title="Open / Download PDF"
-                            aria-label="Open or download PDF"
-                            className={`p-2 rounded-xl transition-colors ${theme.btnHover}`}
+                        <button
+                            type="button"
+                            onClick={handleDownloadPdf}
+                            disabled={downloadingPdf}
+                            title="Download Magazine PDF"
+                            aria-label="Download Magazine PDF"
+                            className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-pink-600 hover:bg-pink-700 disabled:opacity-65 text-white text-xs font-poppins font-semibold transition-colors shadow-sm shrink-0"
                         >
-                            <Download size={16} />
-                        </a>
+                            {downloadingPdf ? (
+                                <Loader2 size={14} className="animate-spin" />
+                            ) : (
+                                <Download size={14} />
+                            )}
+                            <span className="hidden sm:inline">
+                                {downloadingPdf ? "Downloading..." : "Download PDF"}
+                            </span>
+                            <span className="sm:hidden">PDF</span>
+                        </button>
                     )}
 
                     {/* Share (Desktop) */}

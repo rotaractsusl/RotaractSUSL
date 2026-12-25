@@ -534,7 +534,12 @@ function ProfileContent() {
             let finalImageUrl = editingEventData.imageUrl.trim();
             if (editCoverFile) {
                 const sanitizeFolderName = (name: string) =>
-                    name.toLowerCase().trim().replace(/[^a-z0-9\s-]/g, "").replace(/\s+/g, "-");
+                    name
+                        .toLowerCase()
+                        .trim()
+                        .replace(/[^a-z0-9\s-]/g, "")
+                        .replace(/[\s-]+/g, "-")
+                        .replace(/^-+|-+$/g, "") || "project";
                 const folderName = sanitizeFolderName(editingEventData.title || "project");
 
                 const { url } = await uploadFileToR2(editCoverFile, {
@@ -606,7 +611,12 @@ function ProfileContent() {
             // Upload cover image to Cloudflare R2 if a file was selected
             if (startCoverFile) {
                 const sanitizeFolderName = (name: string) =>
-                    name.toLowerCase().trim().replace(/[^a-z0-9\s-]/g, "").replace(/\s+/g, "-");
+                    name
+                        .toLowerCase()
+                        .trim()
+                        .replace(/[^a-z0-9\s-]/g, "")
+                        .replace(/[\s-]+/g, "-")
+                        .replace(/^-+|-+$/g, "") || "project";
                 const folderName = sanitizeFolderName(startProjectData.title || "project");
 
                 const { url } = await uploadFileToR2(startCoverFile, {

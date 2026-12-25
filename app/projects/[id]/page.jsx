@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useSyncExternalStore } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { db } from "@/lib/firebase";
 import { doc, getDoc } from "firebase/firestore";
@@ -10,11 +10,77 @@ import NavBar from "../../components/Navbar.jsx";
 import { ArrowLeft, MapPin, Calendar, Share2 } from 'lucide-react';
 import { toast } from "sonner";
 
+const PROJECTS_RESTORE_NOW_KEY = 'rotaract_projects_restore_now';
+const PROJECTS_FROM_LIST_KEY = 'rotaract_projects_from_list';
+const GALLERY_RESTORE_NOW_KEY = 'rotaract_gallery_restore_now';
+const PROJECT_RETURN_TARGET_KEY = 'rotaract_project_return_target';
+
+const emptySubscribe = () => () => {};
+const getReturnTargetClient = () => {
+    try {
+        return sessionStorage.getItem(PROJECT_RETURN_TARGET_KEY) === 'gallery'
+            ? 'gallery'
+            : 'projects';
+    } catch {
+        return 'projects';
+    }
+};
+const getReturnTargetServer = () => 'projects';
+
 export default function ProjectDetailsPage() {
     const params = useParams();
     const router = useRouter();
     const [project, setProject] = useState(null);
     const [loading, setLoading] = useState(true);
+    const returnTarget = useSyncExternalStore(
+        emptySubscribe,
+        getReturnTargetClient,
+        getReturnTargetServer
+    );
+
+    // Mark scroll restoration if the user hits browser Back while on a project page
+    useEffect(() => {
+        const onPopState = () => {
+            try {
+                if (sessionStorage.getItem(PROJECT_RETURN_TARGET_KEY) === 'gallery') {
+                    sessionStorage.setItem(GALLERY_RESTORE_NOW_KEY, '1');
+                } else {
+                    sessionStorage.setItem(PROJECTS_RESTORE_NOW_KEY, '1');
+                }
+            } catch {
+                // Ignore storage errors
+            }
+        };
+        window.addEventListener('popstate', onPopState);
+        return () => window.removeEventListener('popstate', onPopState);
+    }, []);
+
+    const handleBackToProjects = () => {
+        try {
+            if (sessionStorage.getItem(PROJECT_RETURN_TARGET_KEY) === 'gallery') {
+                sessionStorage.setItem(GALLERY_RESTORE_NOW_KEY, '1');
+                sessionStorage.removeItem(PROJECT_RETURN_TARGET_KEY);
+                if (window.history.length > 1) {
+                    router.back();
+                    return;
+                }
+                router.push('/gallery', { scroll: false });
+                return;
+            }
+            sessionStorage.setItem(PROJECTS_RESTORE_NOW_KEY, '1');
+            const cameFromList = sessionStorage.getItem(PROJECTS_FROM_LIST_KEY) === '1';
+            if (cameFromList && window.history.length > 1) {
+                sessionStorage.removeItem(PROJECTS_FROM_LIST_KEY);
+                router.back();
+                return;
+            }
+        } catch {
+            // Ignore storage errors
+        }
+        router.push('/projects', { scroll: false });
+    };
+
+    const backButtonLabel = returnTarget === 'gallery' ? 'Back to Gallery' : 'Back to Projects';
 
     useEffect(() => {
         const fetchProject = async () => {
@@ -66,10 +132,10 @@ export default function ProjectDetailsPage() {
                 <div className="text-center">
                     <h1 className="font-playfair text-4xl font-medium text-gray-800 mb-4">Project Not Found</h1>
                     <button
-                        onClick={() => router.push('/projects')}
+                        onClick={handleBackToProjects}
                         className="text-pink-600 font-poppins hover:underline"
                     >
-                        Back to Projects
+                        {backButtonLabel}
                     </button>
                 </div>
             </div>
@@ -124,11 +190,11 @@ export default function ProjectDetailsPage() {
             {/* Back to Projects Button */}
             <div className="pt-8 px-4 lg:px-8 max-w-7xl mx-auto">
                 <button
-                    onClick={() => router.push('/projects')}
+                    onClick={handleBackToProjects}
                     className="flex items-center gap-2 text-[#cd215e] font-poppins font-medium text-sm hover:opacity-80 transition-opacity mb-6"
                 >
                     <ArrowLeft size={20} />
-                    <span>Back to Projects</span>
+                    <span>{backButtonLabel}</span>
                 </button>
             </div>
 

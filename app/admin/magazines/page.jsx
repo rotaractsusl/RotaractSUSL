@@ -141,14 +141,28 @@ export default function MagazineManagement() {
         setIsModalOpen(true);
     };
 
+    const slugifyIssueTitle = (value) =>
+        (value || "")
+            .toString()
+            .toLowerCase()
+            .trim()
+            .replace(/[^a-z0-9]+/g, "-")
+            .replace(/^-+|-+$/g, "")
+            .slice(0, 70) || "issue";
+
     // Upload a File or Blob to Cloudflare R2
-    const uploadImageToR2 = async (fileOrBlob, folder = "Magazines", fileName) => {
+    const uploadImageToR2 = async (fileOrBlob, folder = "Magazines/Covers", fileName) => {
         const { url } = await uploadFileToR2(fileOrBlob, { folder, fileName });
         return url;
     };
 
     // Upload an array of rendered page Data URLs to Cloudflare R2 in parallel batches
-    const uploadRenderedPagesToR2 = async (pageDataUrls, startPct = 40, endPct = 80) => {
+    const uploadRenderedPagesToR2 = async (
+        pageDataUrls,
+        issueSlug = "issue",
+        startPct = 40,
+        endPct = 80
+    ) => {
         const uploadedUrls = new Array(pageDataUrls.length);
         const concurrency = 3;
         let completed = 0;
@@ -161,8 +175,8 @@ export default function MagazineManagement() {
                     const blob = dataUrlToBlob(dataUrl);
                     const url = await uploadImageToR2(
                         blob,
-                        "Magazines/Pages",
-                        `page-${pageIndex + 1}.jpg`
+                        `Magazines/Pages/${issueSlug}`,
+                        `page-${String(pageIndex + 1).padStart(3, "0")}.jpg`
                     );
                     uploadedUrls[pageIndex] = url;
                     completed++;
@@ -233,6 +247,7 @@ export default function MagazineManagement() {
             let uploadedPages = null;
             let r2PdfResult = null;
             let pageAspectRatio = existingMag?.pageAspectRatio || 0.7071;
+            const issueSlug = slugifyIssueTitle(formData.title);
 
             // 1. Render PDF pages to high-res 3D images & upload
             if (sourceType === "pdf_upload" && selectedPdfFile) {
@@ -249,10 +264,22 @@ export default function MagazineManagement() {
                 });
 
                 pageAspectRatio = rendered.aspectRatio || 0.7071;
-                uploadedPages = await uploadRenderedPagesToR2(rendered.pages, 40, 80);
+                uploadedPages = await uploadRenderedPagesToR2(
+                    rendered.pages,
+                    issueSlug,
+                    40,
+                    80
+                );
 
-                if (!selectedCoverFile && !editingId && uploadedPages.length > 0) {
-                    coverUrl = uploadedPages[0];
+                if (!selectedCoverFile && !editingId && rendered.pages.length > 0) {
+                    setUploadProgress(82);
+                    setUploadMessage("Uploading cover image...");
+                    const coverBlob = dataUrlToBlob(rendered.pages[0]);
+                    coverUrl = await uploadImageToR2(
+                        coverBlob,
+                        "Magazines/Covers",
+                        `${issueSlug}.jpg`
+                    );
                 }
 
                 // 2. Upload original PDF to Cloudflare R2
@@ -275,7 +302,7 @@ export default function MagazineManagement() {
             if (selectedCoverFile) {
                 setUploadProgress(94);
                 setUploadMessage("Uploading cover image...");
-                coverUrl = await uploadImageToR2(selectedCoverFile, "Magazines");
+                coverUrl = await uploadImageToR2(selectedCoverFile, "Magazines/Covers");
             }
 
             setUploadProgress(99);
@@ -310,15 +337,27 @@ export default function MagazineManagement() {
             }
 
             if (editingId) {
-                const firestorePayload =
-                    sourceType === "pdf_upload" && r2PdfResult
-                        ? {
-                              ...magazineData,
-                              driveFileId: deleteField(),
-                              driveWebViewLink: deleteField(),
-                              driveDownloadUrl: deleteField(),
-                          }
-                        : magazineData;
+                let firestorePayload = magazineData;
+                if (sourceType === "pdf_upload" && r2PdfResult) {
+                    firestorePayload = {
+                        ...magazineData,
+                        driveFileId: deleteField(),
+                        driveWebViewLink: deleteField(),
+                        driveDownloadUrl: deleteField(),
+                    };
+                } else if (sourceType === "pdf_url") {
+                    firestorePayload = {
+                        ...magazineData,
+                        pages: deleteField(),
+                        pageCount: deleteField(),
+                        pageAspectRatio: deleteField(),
+                        pdfKey: deleteField(),
+                        pdfStorage: deleteField(),
+                        driveFileId: deleteField(),
+                        driveWebViewLink: deleteField(),
+                        driveDownloadUrl: deleteField(),
+                    };
+                }
 
                 await updateDoc(doc(db, "magazines", editingId), firestorePayload);
                 toast.success(
@@ -332,15 +371,26 @@ export default function MagazineManagement() {
                             ? {
                                   ...m,
                                   ...magazineData,
-                                  ...(r2PdfResult
+                                  ...(r2PdfResult || sourceType === "pdf_url"
                                       ? {
                                             driveFileId: undefined,
                                             driveWebViewLink: undefined,
                                             driveDownloadUrl: undefined,
                                         }
                                       : {}),
+                                  ...(sourceType === "pdf_url"
+                                      ? {
+                                            pageCount: 0,
+                                            pageAspectRatio: undefined,
+                                            pdfKey: undefined,
+                                            pdfStorage: undefined,
+                                        }
+                                      : {}),
                                   coverUrl: coverUrl || m.coverUrl,
-                                  pages: uploadedPages || m.pages,
+                                  pages:
+                                      sourceType === "pdf_url"
+                                          ? []
+                                          : uploadedPages || m.pages,
                               }
                             : m
                     )

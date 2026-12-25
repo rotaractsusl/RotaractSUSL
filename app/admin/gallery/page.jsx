@@ -106,6 +106,7 @@ export default function AdminGalleryCollections() {
     const [isDragging, setIsDragging] = useState(false);
 
     const fileInputRef = useRef(null);
+    const sessionFolderSlugRef = useRef("");
 
     const [formData, setFormData] = useState({
         title: "",
@@ -170,7 +171,7 @@ export default function AdminGalleryCollections() {
                         id: docSnap.id,
                         title: data.title || data.name || "Untitled Project",
                         date: data.date || "",
-                        category: data.avenue || "Project",
+                        category: data.avenue || data.category || "Project",
                         coverUrl: data.imageUrl || firstUrl || "",
                         count: featured.length,
                     };
@@ -206,6 +207,7 @@ export default function AdminGalleryCollections() {
         setUploading(false);
         setUploadProgress({ current: 0, total: 0 });
         setIsDragging(false);
+        sessionFolderSlugRef.current = "";
         if (fileInputRef.current) fileInputRef.current.value = "";
     };
 
@@ -216,6 +218,10 @@ export default function AdminGalleryCollections() {
 
     const openEditModal = (col) => {
         const imgs = normalizeImages(col.images);
+        const existingFolderMatch = imgs
+            .map((img) => img.url.match(/\/Gallery\/([^/]+)\//i)?.[1])
+            .find(Boolean);
+        sessionFolderSlugRef.current = existingFolderMatch || slugify(col.title) || "";
         setFormData({
             title: col.title || "",
             description: col.description || "",
@@ -245,8 +251,10 @@ export default function AdminGalleryCollections() {
 
         if (files.length === 0) return;
 
-        const folderSlug = slugify(formData.title) || `collection-${Date.now()}`;
-        const folder = `Gallery/${folderSlug}`;
+        if (!sessionFolderSlugRef.current) {
+            sessionFolderSlugRef.current = slugify(formData.title) || `collection-${Date.now()}`;
+        }
+        const folder = `Gallery/${sessionFolderSlugRef.current}`;
 
         setUploading(true);
         setUploadProgress({ current: 0, total: files.length });

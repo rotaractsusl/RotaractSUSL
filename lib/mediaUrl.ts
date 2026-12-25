@@ -2,8 +2,8 @@ export const DIRECT_UPLOAD_THRESHOLD_BYTES = 3.5 * 1024 * 1024; // 3.5 MB
 
 /**
  * Resolves a stored media reference into a full URL.
- * - Full URLs (R2, Cloudinary, etc.), relative paths, data/blob URLs are returned as-is.
- * - Legacy Cloudinary public_ids (e.g. MonthlyStars entries) are mapped to Cloudinary URLs.
+ * - Full URLs (R2, etc.), relative paths, data/blob URLs are returned as-is.
+ * - Bare object keys are resolved against the public Cloudflare R2 base URL.
  */
 export function resolveMediaUrl(value?: string | null): string {
   if (!value) return "";
@@ -20,8 +20,10 @@ export function resolveMediaUrl(value?: string | null): string {
     return trimmed;
   }
 
-  const cloudName = process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME || "dvqoiqzxe";
-  return `https://res.cloudinary.com/${cloudName}/image/upload/${trimmed}`;
+  const r2Base = (
+    process.env.NEXT_PUBLIC_R2_PUBLIC_URL || "https://media.rotaractsusl.org"
+  ).replace(/\/+$/, "");
+  return `${r2Base}/${trimmed.replace(/^\/+/, "")}`;
 }
 
 /**

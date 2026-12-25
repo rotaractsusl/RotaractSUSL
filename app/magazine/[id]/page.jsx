@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
+import { useRouter } from "next/navigation";
 import { doc, getDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import FlipBookViewer from "../../components/FlipBookViewer";
@@ -14,18 +15,33 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 
-function EditorialTopBar({ title = "", subtitle = "", rightSlot = null }) {
+const MAGAZINE_RESTORE_NOW_KEY = "rotaract_magazine_restore_now";
+const MAGAZINE_FROM_LIST_KEY = "rotaract_magazine_from_list";
+
+function EditorialTopBar({ title = "", subtitle = "", rightSlot = null, onBack = null }) {
     return (
         <header className="h-14 shrink-0 px-3 sm:px-5 bg-white/90 border-b border-stone-200/80 backdrop-blur-xl flex items-center justify-between gap-3 z-30">
             <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-                <Link
-                    href="/magazine"
-                    aria-label="Back to Magazine Library"
-                    className="inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-xl text-xs font-poppins font-medium text-stone-600 hover:text-stone-950 hover:bg-stone-900/[0.06] transition-colors shrink-0"
-                >
-                    <ArrowLeft size={16} />
-                    <span className="hidden sm:inline">Library</span>
-                </Link>
+                {onBack ? (
+                    <button
+                        type="button"
+                        onClick={onBack}
+                        aria-label="Back to Magazine Library"
+                        className="inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-xl text-xs font-poppins font-medium text-stone-600 hover:text-stone-950 hover:bg-stone-900/[0.06] transition-colors shrink-0"
+                    >
+                        <ArrowLeft size={16} />
+                        <span className="hidden sm:inline">Library</span>
+                    </button>
+                ) : (
+                    <Link
+                        href="/magazine"
+                        aria-label="Back to Magazine Library"
+                        className="inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-xl text-xs font-poppins font-medium text-stone-600 hover:text-stone-950 hover:bg-stone-900/[0.06] transition-colors shrink-0"
+                    >
+                        <ArrowLeft size={16} />
+                        <span className="hidden sm:inline">Library</span>
+                    </Link>
+                )}
                 {title && (
                     <>
                         <div className="w-px h-5 bg-stone-200/90 shrink-0" />
@@ -48,9 +64,38 @@ function EditorialTopBar({ title = "", subtitle = "", rightSlot = null }) {
 }
 
 export default function MagazineViewer({ params }) {
+    const router = useRouter();
     const [id, setId] = useState(null);
     const [magazine, setMagazine] = useState(null);
     const [loading, setLoading] = useState(true);
+
+    // Mark scroll restoration if the user hits browser Back while reading an issue
+    useEffect(() => {
+        const onPopState = () => {
+            try {
+                sessionStorage.setItem(MAGAZINE_RESTORE_NOW_KEY, "1");
+            } catch {
+                // Ignore storage errors
+            }
+        };
+        window.addEventListener("popstate", onPopState);
+        return () => window.removeEventListener("popstate", onPopState);
+    }, []);
+
+    const handleBackToLibrary = useCallback(() => {
+        try {
+            sessionStorage.setItem(MAGAZINE_RESTORE_NOW_KEY, "1");
+            const cameFromList = sessionStorage.getItem(MAGAZINE_FROM_LIST_KEY) === "1";
+            if (cameFromList && window.history.length > 1) {
+                sessionStorage.removeItem(MAGAZINE_FROM_LIST_KEY);
+                router.back();
+                return;
+            }
+        } catch {
+            // Ignore storage errors
+        }
+        router.push("/magazine", { scroll: false });
+    }, [router]);
 
     // 3D Page rendering states
     const [renderedPages, setRenderedPages] = useState([]);
@@ -166,7 +211,7 @@ export default function MagazineViewer({ params }) {
     if (loading) {
         return (
             <div className="min-h-[100dvh] bg-[#f6f5f2] flex flex-col">
-                <EditorialTopBar title="Loading issue..." />
+                <EditorialTopBar title="Loading issue..." onBack={handleBackToLibrary} />
                 <main className="flex-1 flex flex-col items-center justify-center p-6">
                     <div className="w-full max-w-md aspect-[1/1.414] bg-white rounded-xl border border-stone-200/80 shadow-[0_14px_34px_rgba(15,23,42,0.08)] flex flex-col items-center justify-center gap-3 animate-pulse">
                         <Loader2 className="animate-spin text-pink-600" size={28} />
@@ -182,7 +227,7 @@ export default function MagazineViewer({ params }) {
     if (!magazine) {
         return (
             <div className="min-h-[100dvh] bg-[#f6f5f2] flex flex-col">
-                <EditorialTopBar title="Magazine Not Found" />
+                <EditorialTopBar title="Magazine Not Found" onBack={handleBackToLibrary} />
                 <main className="flex-1 flex items-center justify-center p-4">
                     <div className="bg-white rounded-3xl border border-stone-200/80 shadow-[0_14px_34px_rgba(15,23,42,0.06)] p-8 sm:p-10 max-w-md w-full text-center">
                         <div className="w-14 h-14 rounded-2xl bg-stone-100 flex items-center justify-center mx-auto mb-5 text-stone-400">
@@ -194,12 +239,13 @@ export default function MagazineViewer({ params }) {
                         <p className="text-stone-500 font-poppins text-sm mb-6">
                             The requested magazine issue could not be found or may have been removed.
                         </p>
-                        <Link
-                            href="/magazine"
+                        <button
+                            type="button"
+                            onClick={handleBackToLibrary}
                             className="inline-flex items-center gap-2 bg-pink-600 text-white px-5 py-2.5 rounded-xl font-poppins font-semibold text-sm hover:bg-pink-700 transition-colors"
                         >
                             <ArrowLeft size={16} /> Back to Library
-                        </Link>
+                        </button>
                     </div>
                 </main>
             </div>
@@ -211,7 +257,7 @@ export default function MagazineViewer({ params }) {
     if (pdfConverting) {
         return (
             <div className="min-h-[100dvh] bg-[#f6f5f2] flex flex-col">
-                <EditorialTopBar title={magazine.title} subtitle={formattedDate} />
+                <EditorialTopBar title={magazine.title} subtitle={formattedDate} onBack={handleBackToLibrary} />
                 <main className="flex-1 flex items-center justify-center p-4">
                     <div className="bg-white rounded-3xl border border-stone-200/80 shadow-[0_14px_34px_rgba(15,23,42,0.06)] p-8 sm:p-10 max-w-md w-full text-center">
                         <div className="w-14 h-14 rounded-2xl bg-pink-50 border border-pink-100 flex items-center justify-center mx-auto mb-5">
@@ -256,6 +302,7 @@ export default function MagazineViewer({ params }) {
                 date={magazine.date}
                 pdfUrl={isValidPdfUrlCandidate(magazine.pdfUrl) ? magazine.pdfUrl : ""}
                 backHref="/magazine"
+                onBack={handleBackToLibrary}
             />
         );
     }
@@ -266,6 +313,7 @@ export default function MagazineViewer({ params }) {
                 <EditorialTopBar
                     title={magazine.title}
                     subtitle={formattedDate}
+                    onBack={handleBackToLibrary}
                     rightSlot={
                         <a
                             href={magazine.pdfUrl}
@@ -305,12 +353,13 @@ export default function MagazineViewer({ params }) {
                             "This issue does not have 3D pages uploaded yet. Please upload the magazine PDF in the Admin panel."}
                     </p>
                     <div className="flex items-center justify-center gap-3 flex-wrap">
-                        <Link
-                            href="/magazine"
+                        <button
+                            type="button"
+                            onClick={handleBackToLibrary}
                             className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-stone-200 text-stone-700 font-poppins font-semibold text-sm hover:bg-stone-50 transition-colors"
                         >
                             <ArrowLeft size={16} /> Library
-                        </Link>
+                        </button>
                         {magazine.pdfUrl && (
                             <a
                                 href={magazine.pdfUrl}

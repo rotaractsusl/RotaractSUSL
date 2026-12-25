@@ -77,11 +77,14 @@ function splitGalleryImages(rawGallery) {
 }
 
 function sanitizeFolderName(name) {
-    return (name || "untitled")
-        .toLowerCase()
-        .trim()
-        .replace(/[^a-z0-9\s-]/g, "")
-        .replace(/\s+/g, "-");
+    return (
+        (name || "")
+            .toLowerCase()
+            .trim()
+            .replace(/[^a-z0-9\s-]/g, "")
+            .replace(/[\s-]+/g, "-")
+            .replace(/^-+|-+$/g, "") || "untitled"
+    );
 }
 
 function EventHandlingContent() {
@@ -252,7 +255,7 @@ function EventHandlingContent() {
             title: event.title || event.name || "",
             location: event.location || "",
             date: event.date || "",
-            category: event.category || "",
+            category: event.category || event.avenue || "",
             budget: event.budget || "",
             description: event.description || "",
             longDescription: event.longDescription || "",
@@ -421,12 +424,14 @@ function EventHandlingContent() {
 
             setUploadMessage("Saving project...");
 
+            const cleanCategory = formData.category.trim();
             const eventData = {
                 title,
                 name: title,
                 location,
                 date,
-                category: formData.category.trim(),
+                category: cleanCategory,
+                avenue: cleanCategory,
                 budget: formData.budget.trim(),
                 description,
                 longDescription: formData.longDescription.trim(),

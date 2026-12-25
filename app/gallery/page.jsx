@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useMemo, useRef, Suspense, useCallback } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { collection, getDocs } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { images } from '../../assets/images';
@@ -25,8 +25,6 @@ import {
     Share2,
     X,
 } from 'lucide-react';
-
-const PAGE_BATCH_SIZE = 24;
 
 // Editorial 12-column mosaic pattern (repeats every 12 photos)
 const LAYOUT_PATTERN = [
@@ -52,22 +50,63 @@ function getDateMs(dateStr) {
     return Number.isNaN(ms) ? 0 : ms;
 }
 
+const GALLERY_RETURN_STATE_KEY = 'rotaract_gallery_return_state';
+const GALLERY_RESTORE_NOW_KEY = 'rotaract_gallery_restore_now';
+const PROJECT_RETURN_TARGET_KEY = 'rotaract_project_return_target';
+const PROJECTS_FROM_LIST_KEY = 'rotaract_projects_from_list';
+const PROJECTS_RESTORE_NOW_KEY = 'rotaract_projects_restore_now';
+
+let cachedGalleryCollections = null;
+
+function readGalleryReturnState() {
+    if (typeof window === 'undefined' || !cachedGalleryCollections) return null;
+    try {
+        if (sessionStorage.getItem(GALLERY_RESTORE_NOW_KEY) !== '1') return null;
+        const raw = sessionStorage.getItem(GALLERY_RETURN_STATE_KEY);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed.scrollY === 'number') {
+            return {
+                scrollY: parsed.scrollY,
+                collectionId: typeof parsed.collectionId === 'string' ? parsed.collectionId : null,
+                selectedCategory: typeof parsed.selectedCategory === 'string' ? parsed.selectedCategory : 'All',
+                gridScrollY: typeof parsed.gridScrollY === 'number' ? parsed.gridScrollY : null,
+            };
+        }
+    } catch {
+        // Ignore storage errors
+    }
+    return null;
+}
+
 function GalleryContent() {
+    const router = useRouter();
     const searchParams = useSearchParams();
     const galleryTopRef = useRef(null);
 
-    const [collections, setCollections] = useState([]);
-    const [loading, setLoading] = useState(true);
+    const [initialReturnState] = useState(() => readGalleryReturnState());
+    const [collections, setCollections] = useState(() => cachedGalleryCollections || []);
+    const [loading, setLoading] = useState(() => cachedGalleryCollections === null);
     const [error, setError] = useState(null);
 
     // View states
     const [activeTab, setActiveTab] = useState('collections'); // 'collections' | 'all'
-    const [activeCollectionId, setActiveCollectionId] = useState(() =>
-        searchParams.get('collection')
+    const [activeCollectionId, setActiveCollectionId] = useState(
+        () => initialReturnState?.collectionId ?? searchParams.get('collection')
     );
-    const [selectedCategory, setSelectedCategory] = useState('All');
+    const [selectedCategory, setSelectedCategory] = useState(
+        () => initialReturnState?.selectedCategory || 'All'
+    );
     const [allPhotosFilterId, setAllPhotosFilterId] = useState('all');
-    const [visibleCount, setVisibleCount] = useState(PAGE_BATCH_SIZE);
+
+    // Scroll restoration refs (grid scroll for closing a collection, cross-page scroll for returning from /projects/[id])
+    const savedGridScrollYRef = useRef(
+        initialReturnState?.gridScrollY ?? null
+    );
+    const pendingCrossPageScrollYRef = useRef(
+        initialReturnState ? initialReturnState.scrollY : null
+    );
+    const pushedCollectionHistoryRef = useRef(false);
 
     // Lightbox state
     const [lightboxIndex, setLightboxIndex] = useState(null);
@@ -77,9 +116,29 @@ function GalleryContent() {
         fetchGalleryData();
     }, []);
 
+    // Sync browser Back/Forward with opened collection view
+    useEffect(() => {
+        const onPopState = () => {
+            const params = new URLSearchParams(window.location.search);
+            const colId = params.get('collection');
+            setLightboxIndex(null);
+            if (colId) {
+                setActiveCollectionId(colId);
+                setActiveTab('collections');
+            } else {
+                setActiveCollectionId(null);
+                pushedCollectionHistoryRef.current = false;
+            }
+        };
+        window.addEventListener('popstate', onPopState);
+        return () => window.removeEventListener('popstate', onPopState);
+    }, []);
+
     const fetchGalleryData = async () => {
         try {
-            setLoading(true);
+            if (!cachedGalleryCollections) {
+                setLoading(true);
+            }
             setError(null);
 
             const [customSnap, eventsSnap, r2Data] = await Promise.all([
@@ -161,7 +220,7 @@ function GalleryContent() {
                     source: 'project',
                     title: data.title || data.name || 'Untitled Project',
                     description: data.description || '',
-                    category: data.avenue || 'Project',
+                    category: data.avenue || data.category || 'Project',
                     date: data.date || '',
                     coverUrl: data.imageUrl || featured[0].url,
                     images: featured,
@@ -191,7 +250,37 @@ function GalleryContent() {
 
             // Sort newest-first by date
             builtCollections.sort((a, b) => getDateMs(b.date) - getDateMs(a.date));
+            cachedGalleryCollections = builtCollections;
             setCollections(builtCollections);
+
+            // Handle restore after a full reload on /projects/[id]
+            if (pendingCrossPageScrollYRef.current === null) {
+                try {
+                    if (sessionStorage.getItem(GALLERY_RESTORE_NOW_KEY) === '1') {
+                        const raw = sessionStorage.getItem(GALLERY_RETURN_STATE_KEY);
+                        if (raw) {
+                            const parsed = JSON.parse(raw);
+                            if (parsed && typeof parsed.scrollY === 'number') {
+                                pendingCrossPageScrollYRef.current = parsed.scrollY;
+                                if (typeof parsed.collectionId === 'string') {
+                                    setActiveCollectionId(parsed.collectionId);
+                                }
+                                if (typeof parsed.selectedCategory === 'string') {
+                                    setSelectedCategory(parsed.selectedCategory);
+                                }
+                                if (typeof parsed.gridScrollY === 'number') {
+                                    savedGridScrollYRef.current = parsed.gridScrollY;
+                                }
+                            }
+                        }
+                    } else {
+                        sessionStorage.removeItem(GALLERY_RETURN_STATE_KEY);
+                        sessionStorage.removeItem(PROJECT_RETURN_TARGET_KEY);
+                    }
+                } catch {
+                    // Ignore storage errors
+                }
+            }
         } catch (err) {
             console.error('Error fetching gallery:', err);
             setError(err.message || 'Failed to load gallery.');
@@ -254,12 +343,84 @@ function GalleryContent() {
         return filteredAllPhotos;
     }, [activeCollection, filteredAllPhotos]);
 
-    const visiblePhotos = useMemo(
-        () => activeFullPhotos.slice(0, visibleCount),
-        [activeFullPhotos, visibleCount]
-    );
+    // Restore cross-page scroll when returning from /projects/[id]
+    useEffect(() => {
+        if (loading || collections.length === 0 || pendingCrossPageScrollYRef.current === null) {
+            return;
+        }
+        const targetY = pendingCrossPageScrollYRef.current;
+        let raf1 = 0;
+        let raf2 = 0;
+        let timer = 0;
 
-    const hasMorePhotos = visibleCount < activeFullPhotos.length;
+        const applyScroll = () => {
+            window.scrollTo({ top: targetY, behavior: 'instant' });
+        };
+
+        applyScroll();
+        raf1 = window.requestAnimationFrame(() => {
+            applyScroll();
+            raf2 = window.requestAnimationFrame(() => {
+                applyScroll();
+            });
+        });
+        timer = window.setTimeout(() => {
+            applyScroll();
+            pendingCrossPageScrollYRef.current = null;
+            try {
+                sessionStorage.removeItem(GALLERY_RETURN_STATE_KEY);
+                sessionStorage.removeItem(GALLERY_RESTORE_NOW_KEY);
+                sessionStorage.removeItem(PROJECT_RETURN_TARGET_KEY);
+            } catch {
+                // Ignore storage errors
+            }
+        }, 80);
+
+        return () => {
+            window.cancelAnimationFrame(raf1);
+            window.cancelAnimationFrame(raf2);
+            window.clearTimeout(timer);
+        };
+    }, [loading, collections.length, activeCollectionId]);
+
+    // Restore Collections grid scroll position when closing an opened collection
+    useEffect(() => {
+        if (
+            loading ||
+            activeCollectionId ||
+            activeTab !== 'collections' ||
+            savedGridScrollYRef.current === null ||
+            pendingCrossPageScrollYRef.current !== null
+        ) {
+            return;
+        }
+        const targetY = savedGridScrollYRef.current;
+        let raf1 = 0;
+        let raf2 = 0;
+        let timer = 0;
+
+        const applyScroll = () => {
+            window.scrollTo({ top: targetY, behavior: 'instant' });
+        };
+
+        applyScroll();
+        raf1 = window.requestAnimationFrame(() => {
+            applyScroll();
+            raf2 = window.requestAnimationFrame(() => {
+                applyScroll();
+            });
+        });
+        timer = window.setTimeout(() => {
+            applyScroll();
+            savedGridScrollYRef.current = null;
+        }, 60);
+
+        return () => {
+            window.cancelAnimationFrame(raf1);
+            window.cancelAnimationFrame(raf2);
+            window.clearTimeout(timer);
+        };
+    }, [loading, activeCollectionId, activeTab]);
 
     const scrollToGalleryTop = () => {
         if (galleryTopRef.current) {
@@ -268,30 +429,62 @@ function GalleryContent() {
     };
 
     const openCollection = (id) => {
+        if (typeof window !== 'undefined') {
+            savedGridScrollYRef.current = window.scrollY;
+            window.history.pushState(
+                { galleryCollection: id },
+                '',
+                `/gallery?collection=${encodeURIComponent(id)}`
+            );
+            pushedCollectionHistoryRef.current = true;
+        }
         setActiveCollectionId(id);
         setActiveTab('collections');
-        setVisibleCount(PAGE_BATCH_SIZE);
         setLightboxIndex(null);
-        if (typeof window !== 'undefined') {
-            window.history.replaceState(null, '', `/gallery?collection=${encodeURIComponent(id)}`);
-        }
         setTimeout(scrollToGalleryTop, 40);
     };
 
     const closeCollection = () => {
+        if (typeof window !== 'undefined' && pushedCollectionHistoryRef.current) {
+            pushedCollectionHistoryRef.current = false;
+            window.history.back();
+            return;
+        }
         setActiveCollectionId(null);
-        setVisibleCount(PAGE_BATCH_SIZE);
         setLightboxIndex(null);
         if (typeof window !== 'undefined') {
             window.history.replaceState(null, '', '/gallery');
         }
     };
 
+    const handleViewProject = (col) => {
+        if (!col?.eventId) return;
+        try {
+            sessionStorage.setItem(
+                GALLERY_RETURN_STATE_KEY,
+                JSON.stringify({
+                    scrollY: window.scrollY,
+                    collectionId: col.id,
+                    selectedCategory,
+                    gridScrollY: savedGridScrollYRef.current,
+                })
+            );
+            sessionStorage.setItem(PROJECT_RETURN_TARGET_KEY, 'gallery');
+            sessionStorage.removeItem(GALLERY_RESTORE_NOW_KEY);
+            sessionStorage.removeItem(PROJECTS_FROM_LIST_KEY);
+            sessionStorage.removeItem(PROJECTS_RESTORE_NOW_KEY);
+        } catch {
+            // Ignore storage errors
+        }
+        router.push(`/projects/${col.eventId}`);
+    };
+
     const switchTab = (tab) => {
         setActiveTab(tab);
-        setVisibleCount(PAGE_BATCH_SIZE);
         setLightboxIndex(null);
         if (tab === 'all' && activeCollectionId) {
+            savedGridScrollYRef.current = null;
+            pushedCollectionHistoryRef.current = false;
             setActiveCollectionId(null);
             if (typeof window !== 'undefined') {
                 window.history.replaceState(null, '', '/gallery');
@@ -620,6 +813,18 @@ function GalleryContent() {
                                             activeCollection.eventId && (
                                                 <Link
                                                     href={`/projects/${activeCollection.eventId}`}
+                                                    onClick={(e) => {
+                                                        if (
+                                                            !e.metaKey &&
+                                                            !e.ctrlKey &&
+                                                            !e.shiftKey &&
+                                                            !e.altKey &&
+                                                            e.button === 0
+                                                        ) {
+                                                            e.preventDefault();
+                                                            handleViewProject(activeCollection);
+                                                        }
+                                                    }}
                                                     className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gray-900 text-white hover:bg-gray-800 font-poppins text-xs font-bold shadow-sm transition-colors"
                                                 >
                                                     View Project <ExternalLink size={14} />
@@ -631,7 +836,7 @@ function GalleryContent() {
 
                             {/* Mosaic Grid */}
                             <div className="grid grid-cols-12 gap-4 lg:gap-6">
-                                {visiblePhotos.map((photo, index) => (
+                                {activeFullPhotos.map((photo, index) => (
                                     <div
                                         key={`${photo.url}-${index}`}
                                         onClick={() => setLightboxIndex(index)}
@@ -659,34 +864,6 @@ function GalleryContent() {
                                     </div>
                                 ))}
                             </div>
-
-                            {/* Pagination Controls */}
-                            {hasMorePhotos && (
-                                <div className="mt-10 flex flex-col items-center gap-3">
-                                    <p className="font-poppins text-xs text-gray-500">
-                                        Showing {visiblePhotos.length} of {activeFullPhotos.length}{' '}
-                                        photos
-                                    </p>
-                                    <div className="flex items-center gap-3">
-                                        <button
-                                            type="button"
-                                            onClick={() =>
-                                                setVisibleCount((prev) => prev + PAGE_BATCH_SIZE)
-                                            }
-                                            className="px-6 py-2.5 bg-pink-600 text-white rounded-xl font-poppins text-sm font-semibold hover:bg-pink-700 transition-colors shadow-sm"
-                                        >
-                                            Load More Photos
-                                        </button>
-                                        <button
-                                            type="button"
-                                            onClick={() => setVisibleCount(activeFullPhotos.length)}
-                                            className="px-5 py-2.5 bg-white border border-gray-200 text-gray-700 rounded-xl font-poppins text-sm font-semibold hover:border-pink-400 hover:text-pink-600 transition-colors"
-                                        >
-                                            Show All ({activeFullPhotos.length})
-                                        </button>
-                                    </div>
-                                </div>
-                            )}
                         </div>
                     )}
 
@@ -697,10 +874,7 @@ function GalleryContent() {
                             <div className="flex items-center gap-2 overflow-x-auto pb-4 mb-4">
                                 <button
                                     type="button"
-                                    onClick={() => {
-                                        setAllPhotosFilterId('all');
-                                        setVisibleCount(PAGE_BATCH_SIZE);
-                                    }}
+                                    onClick={() => setAllPhotosFilterId('all')}
                                     className={`shrink-0 px-3.5 py-1.5 rounded-full font-poppins text-xs font-semibold border transition-all ${
                                         allPhotosFilterId === 'all'
                                             ? 'bg-pink-600 text-white border-pink-600'
@@ -713,10 +887,7 @@ function GalleryContent() {
                                     <button
                                         key={col.id}
                                         type="button"
-                                        onClick={() => {
-                                            setAllPhotosFilterId(col.id);
-                                            setVisibleCount(PAGE_BATCH_SIZE);
-                                        }}
+                                        onClick={() => setAllPhotosFilterId(col.id)}
                                         className={`shrink-0 px-3.5 py-1.5 rounded-full font-poppins text-xs font-semibold border transition-all ${
                                             allPhotosFilterId === col.id
                                                 ? 'bg-pink-600 text-white border-pink-600'
@@ -729,7 +900,7 @@ function GalleryContent() {
                             </div>
 
                             <div className="grid grid-cols-12 gap-4 lg:gap-6">
-                                {visiblePhotos.map((photo, index) => (
+                                {activeFullPhotos.map((photo, index) => (
                                     <div
                                         key={`${photo.url}-${index}`}
                                         onClick={() => setLightboxIndex(index)}
@@ -762,24 +933,6 @@ function GalleryContent() {
                                     </div>
                                 ))}
                             </div>
-
-                            {hasMorePhotos && (
-                                <div className="mt-10 flex flex-col items-center gap-3">
-                                    <p className="font-poppins text-xs text-gray-500">
-                                        Showing {visiblePhotos.length} of {activeFullPhotos.length}{' '}
-                                        photos
-                                    </p>
-                                    <button
-                                        type="button"
-                                        onClick={() =>
-                                            setVisibleCount((prev) => prev + PAGE_BATCH_SIZE)
-                                        }
-                                        className="px-6 py-2.5 bg-pink-600 text-white rounded-xl font-poppins text-sm font-semibold hover:bg-pink-700 transition-colors shadow-sm"
-                                    >
-                                        Load More Photos
-                                    </button>
-                                </div>
-                            )}
                         </div>
                     )}
                 </div>

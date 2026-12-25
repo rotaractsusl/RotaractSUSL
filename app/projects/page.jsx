@@ -11,13 +11,41 @@ import NavBar from "../components/Navbar.jsx";
 import { Calendar, MapPin, Clock, CheckCircle, Loader2, CircleDashed } from 'lucide-react';
 import MotionWrapper from '../components/MotionWrapper';
 
+const PROJECTS_RETURN_STATE_KEY = 'rotaract_projects_return_state';
+const PROJECTS_RESTORE_NOW_KEY = 'rotaract_projects_restore_now';
+const PROJECTS_FROM_LIST_KEY = 'rotaract_projects_from_list';
+
+// Module-level cache for instant SPA back-navigation without spinner/layout jump
+let cachedProjectsList = null;
+
+function readPendingReturnState() {
+    if (typeof window === 'undefined' || !cachedProjectsList) return null;
+    try {
+        if (sessionStorage.getItem(PROJECTS_RESTORE_NOW_KEY) !== '1') return null;
+        const raw = sessionStorage.getItem(PROJECTS_RETURN_STATE_KEY);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed.scrollY === 'number') {
+            return {
+                scrollY: parsed.scrollY,
+                view: parsed.view === 'upcoming' || parsed.view === 'completed' ? parsed.view : null,
+            };
+        }
+    } catch {
+        // Ignore storage errors
+    }
+    return null;
+}
+
 export default function ProjectsPage() {
     const router = useRouter();
     // --- 1. Logic: State & Data Fetching ---
-    const [allProjects, setAllProjects] = useState([]);
-    const [view, setView] = useState('upcoming'); // 'upcoming' or 'completed'
-    const [loading, setLoading] = useState(true);
-    const hasAutoSelectedView = useRef(false);
+    const [initialReturnState] = useState(() => readPendingReturnState());
+    const [allProjects, setAllProjects] = useState(() => cachedProjectsList || []);
+    const [view, setView] = useState(() => initialReturnState?.view || 'upcoming'); // 'upcoming' or 'completed'
+    const [loading, setLoading] = useState(() => cachedProjectsList === null);
+    const hasAutoSelectedView = useRef(Boolean(initialReturnState?.view));
+    const pendingScrollYRef = useRef(initialReturnState ? initialReturnState.scrollY : null);
 
     // Helper function to create URL-friendly slug
     const createSlug = (project) => {
@@ -29,16 +57,57 @@ export default function ProjectsPage() {
         return `${slug}-${project.id}`;
     };
 
+    const handleOpenProject = (project) => {
+        try {
+            sessionStorage.setItem(
+                PROJECTS_RETURN_STATE_KEY,
+                JSON.stringify({ scrollY: window.scrollY, view })
+            );
+            sessionStorage.setItem(PROJECTS_FROM_LIST_KEY, '1');
+            sessionStorage.removeItem(PROJECTS_RESTORE_NOW_KEY);
+        } catch {
+            // Ignore storage errors
+        }
+        router.push(`/projects/${createSlug(project)}`);
+    };
+
     useEffect(() => {
-        setLoading(true);
         const q = query(collection(db, "events"));
         const unsubscribe = onSnapshot(q, (snapshot) => {
             const list = snapshot.docs.map(doc => ({
                 id: doc.id,
                 ...doc.data()
             }));
+            cachedProjectsList = list;
             setAllProjects(list);
-            if (!hasAutoSelectedView.current) {
+
+            // Handle restore after a full reload on detail page (when cachedProjectsList was null)
+            let restoredFromStorage = false;
+            if (pendingScrollYRef.current === null) {
+                try {
+                    if (sessionStorage.getItem(PROJECTS_RESTORE_NOW_KEY) === '1') {
+                        const raw = sessionStorage.getItem(PROJECTS_RETURN_STATE_KEY);
+                        if (raw) {
+                            const parsed = JSON.parse(raw);
+                            if (parsed && typeof parsed.scrollY === 'number') {
+                                pendingScrollYRef.current = parsed.scrollY;
+                                if (parsed.view === 'upcoming' || parsed.view === 'completed') {
+                                    setView(parsed.view);
+                                    hasAutoSelectedView.current = true;
+                                    restoredFromStorage = true;
+                                }
+                            }
+                        }
+                    } else {
+                        sessionStorage.removeItem(PROJECTS_RETURN_STATE_KEY);
+                        sessionStorage.removeItem(PROJECTS_FROM_LIST_KEY);
+                    }
+                } catch {
+                    // Ignore storage errors
+                }
+            }
+
+            if (!restoredFromStorage && !hasAutoSelectedView.current) {
                 const hasUpcoming = list.some(
                     (p) => (p.status?.toLowerCase() || '') === 'upcoming'
                 );
@@ -77,6 +146,46 @@ export default function ProjectsPage() {
     // --- 3. Logic: Column Splitting for your Layout ---
     const leftColumnProjects = filteredProjects.filter((_, index) => index % 2 === 0);
     const rightColumnProjects = filteredProjects.filter((_, index) => index % 2 !== 0);
+
+    // Restore saved scroll position once project cards are rendered
+    useEffect(() => {
+        if (loading || filteredProjects.length === 0 || pendingScrollYRef.current === null) {
+            return;
+        }
+        const targetY = pendingScrollYRef.current;
+        let raf1 = 0;
+        let raf2 = 0;
+        let timer = 0;
+
+        const applyScroll = () => {
+            window.scrollTo({ top: targetY, behavior: 'instant' });
+        };
+
+        applyScroll();
+        raf1 = window.requestAnimationFrame(() => {
+            applyScroll();
+            raf2 = window.requestAnimationFrame(() => {
+                applyScroll();
+            });
+        });
+        timer = window.setTimeout(() => {
+            applyScroll();
+            pendingScrollYRef.current = null;
+            try {
+                sessionStorage.removeItem(PROJECTS_RETURN_STATE_KEY);
+                sessionStorage.removeItem(PROJECTS_RESTORE_NOW_KEY);
+                sessionStorage.removeItem(PROJECTS_FROM_LIST_KEY);
+            } catch {
+                // Ignore storage errors
+            }
+        }, 80);
+
+        return () => {
+            window.cancelAnimationFrame(raf1);
+            window.cancelAnimationFrame(raf2);
+            window.clearTimeout(timer);
+        };
+    }, [loading, filteredProjects.length]);
 
     return (
         <><div className="bg-gray-100">
@@ -202,7 +311,7 @@ export default function ProjectsPage() {
                                             {/* Button */}
                                             <div>
                                                 <button
-                                                    onClick={() => router.push(`/projects/${createSlug(project)}`)}
+                                                    onClick={() => handleOpenProject(project)}
                                                     className="bg-pink-600 text-white px-5 py-2 rounded-[26px] font-poppins font-medium text-sm hover:bg-[#b51b52] transition"
                                                 >
                                                     See More
@@ -253,7 +362,7 @@ export default function ProjectsPage() {
                                             {/* Button */}
                                             <div>
                                                 <button
-                                                    onClick={() => router.push(`/projects/${createSlug(project)}`)}
+                                                    onClick={() => handleOpenProject(project)}
                                                     className="bg-pink-600 text-white px-5 py-2 rounded-[26px] font-poppins font-medium text-sm hover:bg-[#b51b52] transition"
                                                 >
                                                     See More

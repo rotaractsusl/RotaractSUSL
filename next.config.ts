@@ -3,10 +3,6 @@ import type { NextConfig } from "next";
 const remotePatterns: NonNullable<NonNullable<NextConfig["images"]>["remotePatterns"]> = [
   {
     protocol: "https",
-    hostname: "res.cloudinary.com",
-  },
-  {
-    protocol: "https",
     hostname: "media.rotaractsusl.org",
   },
   {
