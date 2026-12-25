@@ -5,14 +5,22 @@ const SITE_URL = "https://rotaractsusl.org";
 export async function generateMetadata({ params }) {
     try {
         const resolvedParams = await params;
-        const id = resolvedParams?.id;
-        if (!id) {
+        const rawParam = resolvedParams?.id ? decodeURIComponent(String(resolvedParams.id)) : "";
+        if (!rawParam) {
             return {
                 title: "Projects | Rotaract SUSL",
             };
         }
 
-        const docSnap = await adminDb.collection("events").doc(id).get();
+        // Project URLs use "<slug>-<firestoreId>" (e.g. "inception-26-1yMSzxBSyFUGe9ZyQ4G5") or raw "<firestoreId>"
+        const extractedId = rawParam.includes("-")
+            ? rawParam.split("-").pop() || rawParam
+            : rawParam;
+
+        let docSnap = await adminDb.collection("events").doc(extractedId).get();
+        if (!docSnap.exists && extractedId !== rawParam) {
+            docSnap = await adminDb.collection("events").doc(rawParam).get();
+        }
         if (!docSnap.exists) {
             return {
                 title: "Project Not Found | Rotaract SUSL",
@@ -34,7 +42,7 @@ export async function generateMetadata({ params }) {
                   .find((u) => typeof u === "string" && u.trim())
             : "";
         const coverUrl = data.imageUrl || data.image || firstGalleryImg || "";
-        const canonicalUrl = `${SITE_URL}/projects/${id}`;
+        const canonicalUrl = `${SITE_URL}/projects/${rawParam}`;
 
         return {
             title: `${title} | Projects | Rotaract SUSL`,
