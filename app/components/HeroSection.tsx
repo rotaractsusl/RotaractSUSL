@@ -117,7 +117,7 @@ export default function HeroSection({
   });
 
   return (
-    <section className="relative overflow-x-clip bg-white px-4 lg:px-16 pt-8 lg:pt-14 pb-16 lg:pb-24">
+    <section className="relative overflow-x-clip bg-white px-4 lg:px-16 min-h-[calc(100svh-80px)] md:min-h-[calc(100svh-96px)] flex items-center py-8 lg:py-12">
       <div className="max-w-[1440px] mx-auto w-full grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-10 items-center">
         {/* Left Column — Headline, Description, CTAs & Metrics */}
         <motion.div

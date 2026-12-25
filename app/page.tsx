@@ -237,68 +237,76 @@ export default function Home() {
       <HeroSection />
 
       {/* Values Banner */}
-      <section className="bg-pink-600 py-12 lg:py-16">
-        <div className="max-w-[1300px] mx-auto px-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 lg:gap-8">
+      <section className="bg-pink-600 py-5 lg:py-6">
+        <div className="max-w-[1300px] mx-auto px-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 lg:gap-6">
           {/* Service */}
-          <MotionWrapper delay={0.1} whileHover={{ y: -10, transition: { duration: 0.2 } }} className="bg-white rounded-[33px] shadow-lg p-6 flex flex-col min-h-[220px] hover:shadow-2xl">
-            <img
-              src={images.imgIcons8Heart601}
-              alt="Service"
-              className="w-[60px] h-[60px] mb-4"
-            />
-            <h3 className="font-playfair font-medium text-2xl text-black mb-3">
+          <MotionWrapper delay={0.1} whileHover={{ y: -6, transition: { duration: 0.2 } }} className="bg-white rounded-[24px] shadow-lg p-4 lg:p-5 flex flex-col hover:shadow-2xl">
+            <div className="h-[36px] flex items-center mb-2.5">
+              <img
+                src={images.imgIcons8Heart601}
+                alt="Service"
+                className="w-[36px] h-[36px] object-contain"
+              />
+            </div>
+            <h3 className="font-playfair font-medium text-xl text-black mb-2">
               Service
             </h3>
-            <div className="h-px bg-pink-600 w-3/4 mb-4"></div>
-            <p className="font-poppins text-[15px] text-[#625f5f] leading-relaxed">
+            <div className="h-px bg-pink-600 w-1/2 mb-2.5"></div>
+            <p className="font-poppins text-[14px] text-[#625f5f] leading-snug">
               Dedicated to serving our community and making a positive impact.
             </p>
           </MotionWrapper>
 
           {/* Fellowship */}
-          <MotionWrapper delay={0.2} whileHover={{ y: -10, transition: { duration: 0.2 } }} className="bg-white rounded-[33px] shadow-lg p-6 flex flex-col min-h-[220px] hover:shadow-2xl">
-            <img
-              src={images.imgIcons8UserAccount641}
-              alt="Fellowship"
-              className="w-[44px] h-[44px] mb-4"
-            />
-            <h3 className="font-playfair font-medium text-2xl text-black mb-3">
+          <MotionWrapper delay={0.2} whileHover={{ y: -6, transition: { duration: 0.2 } }} className="bg-white rounded-[24px] shadow-lg p-4 lg:p-5 flex flex-col hover:shadow-2xl">
+            <div className="h-[36px] flex items-center mb-2.5">
+              <img
+                src={images.imgIcons8UserAccount641}
+                alt="Fellowship"
+                className="w-[34px] h-[34px] object-contain"
+              />
+            </div>
+            <h3 className="font-playfair font-medium text-xl text-black mb-2">
               Fellowship
             </h3>
-            <div className="h-px bg-pink-600 w-3/4 mb-4"></div>
-            <p className="font-poppins text-[15px] text-[#625f5f] leading-relaxed">
+            <div className="h-px bg-pink-600 w-1/2 mb-2.5"></div>
+            <p className="font-poppins text-[14px] text-[#625f5f] leading-snug">
               Building lasting friendships and professional networks.
             </p>
           </MotionWrapper>
 
           {/* Leadership */}
-          <MotionWrapper delay={0.3} whileHover={{ y: -10, transition: { duration: 0.2 } }} className="bg-white rounded-[33px] shadow-lg p-6 flex flex-col min-h-[220px] hover:shadow-2xl">
-            <img
-              src={images.imgIcons8Leadership481}
-              alt="Leadership"
-              className="w-[33px] h-[33px] mb-4"
-            />
-            <h3 className="font-playfair font-medium text-2xl text-black mb-3">
+          <MotionWrapper delay={0.3} whileHover={{ y: -6, transition: { duration: 0.2 } }} className="bg-white rounded-[24px] shadow-lg p-4 lg:p-5 flex flex-col hover:shadow-2xl">
+            <div className="h-[36px] flex items-center mb-2.5">
+              <img
+                src={images.imgIcons8Leadership481}
+                alt="Leadership"
+                className="w-[30px] h-[30px] object-contain"
+              />
+            </div>
+            <h3 className="font-playfair font-medium text-xl text-black mb-2">
               Leadership
             </h3>
-            <div className="h-px bg-pink-600 w-3/4 mb-4"></div>
-            <p className="font-poppins text-[15px] text-[#625f5f] leading-relaxed">
+            <div className="h-px bg-pink-600 w-1/2 mb-2.5"></div>
+            <p className="font-poppins text-[14px] text-[#625f5f] leading-snug">
               Developing future leaders through hands-on experience.
             </p>
           </MotionWrapper>
 
           {/* Excellence */}
-          <MotionWrapper delay={0.4} whileHover={{ y: -10, transition: { duration: 0.2 } }} className="bg-white rounded-[33px] shadow-lg p-6 flex flex-col min-h-[220px] hover:shadow-2xl">
-            <img
-              src={images.imgIcons8Badge501}
-              alt="Excellence"
-              className="w-[31px] h-[31px] mb-4"
-            />
-            <h3 className="font-playfair font-medium text-2xl text-black mb-3">
+          <MotionWrapper delay={0.4} whileHover={{ y: -6, transition: { duration: 0.2 } }} className="bg-white rounded-[24px] shadow-lg p-4 lg:p-5 flex flex-col hover:shadow-2xl">
+            <div className="h-[36px] flex items-center mb-2.5">
+              <img
+                src={images.imgIcons8Badge501}
+                alt="Excellence"
+                className="w-[28px] h-[28px] object-contain"
+              />
+            </div>
+            <h3 className="font-playfair font-medium text-xl text-black mb-2">
               Excellence
             </h3>
-            <div className="h-px bg-pink-600 w-3/4 mb-4"></div>
-            <p className="font-poppins text-[15px] text-[#625f5f] leading-relaxed">
+            <div className="h-px bg-pink-600 w-1/2 mb-2.5"></div>
+            <p className="font-poppins text-[14px] text-[#625f5f] leading-snug">
               Striving for excellence in everything we do.
             </p>
           </MotionWrapper>

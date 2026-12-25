@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { db } from "@/lib/firebase";
 import { collection, onSnapshot, query } from "firebase/firestore";
@@ -17,6 +17,7 @@ export default function ProjectsPage() {
     const [allProjects, setAllProjects] = useState([]);
     const [view, setView] = useState('upcoming'); // 'upcoming' or 'completed'
     const [loading, setLoading] = useState(true);
+    const hasAutoSelectedView = useRef(false);
 
     // Helper function to create URL-friendly slug
     const createSlug = (project) => {
@@ -37,6 +38,19 @@ export default function ProjectsPage() {
                 ...doc.data()
             }));
             setAllProjects(list);
+            if (!hasAutoSelectedView.current) {
+                const hasUpcoming = list.some(
+                    (p) => (p.status?.toLowerCase() || '') === 'upcoming'
+                );
+                const hasCompleted = list.some((p) => {
+                    const s = p.status?.toLowerCase() || '';
+                    return s === 'happened' || s === 'completed' || s === 'past';
+                });
+                if (!hasUpcoming && hasCompleted) {
+                    setView('completed');
+                }
+                hasAutoSelectedView.current = true;
+            }
             setLoading(false);
         });
         return () => unsubscribe();
@@ -128,8 +142,20 @@ export default function ProjectsPage() {
 
                     {/* Empty State */}
                     {!loading && filteredProjects.length === 0 && (
-                        <div className="text-center py-20 text-[#707070]">
+                        <div className="text-center py-20 text-[#707070] space-y-4">
                             <p className="font-playfair text-xl">No {view} projects found.</p>
+                            {view === 'upcoming' &&
+                                allProjects.some((p) => {
+                                    const s = p.status?.toLowerCase() || '';
+                                    return s === 'happened' || s === 'completed' || s === 'past';
+                                }) && (
+                                    <button
+                                        onClick={() => setView('completed')}
+                                        className="bg-pink-600 text-white px-6 py-2 rounded-[26px] font-poppins font-medium text-sm hover:bg-[#b51b52] transition"
+                                    >
+                                        View Completed Projects
+                                    </button>
+                                )}
                         </div>
                     )}
 
