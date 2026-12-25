@@ -4,7 +4,8 @@ import React, { useState, useEffect, useRef } from "react";
 import { doc, getDoc, setDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { DEFAULT_HERO_SLIDES } from "@/lib/heroSlides";
-import { uploadFileToR2 } from "@/lib/mediaUrl";
+import { uploadFileToR2, deleteR2Media } from "@/lib/mediaUrl";
+import { compressImageToWebP } from "@/lib/imageCompression";
 import { confirmToast } from "@/lib/confirmToast";
 import { toast } from "sonner";
 import { motion } from "framer-motion";
@@ -71,6 +72,7 @@ export default function HeroPhotosAdmin() {
     const fileInputRef = useRef(null);
     const replaceInputRef = useRef(null);
     const replaceTargetIdRef = useRef(null);
+    const trackedHeroUrlsRef = useRef(new Set());
 
     useEffect(() => {
         fetchHeroSlides();
@@ -94,6 +96,7 @@ export default function HeroPhotosAdmin() {
                 const normalized = normalizeSlides(data.heroSlides);
                 if (normalized.length > 0) {
                     setSlides(normalized);
+                    trackedHeroUrlsRef.current = new Set(normalized.map((s) => s.src));
                     setUsingDefaults(false);
                     setLoading(false);
                     return;
@@ -132,8 +135,17 @@ export default function HeroPhotosAdmin() {
         try {
             for (let i = 0; i < files.length; i++) {
                 const file = files[i];
-                setUploadStatus(`Uploading ${i + 1} of ${files.length} to Cloudflare R2...`);
-                const { url } = await uploadFileToR2(file, { folder: "Hero" });
+                setUploadStatus(`Optimizing & uploading ${i + 1} of ${files.length} to Cloudflare R2...`);
+                const compressed = await compressImageToWebP(file, {
+                    maxWidth: 1920,
+                    maxHeight: 1920,
+                    quality: 0.85,
+                });
+                const { url } = await uploadFileToR2(compressed.blob, {
+                    folder: "Hero",
+                    fileName: compressed.fileName,
+                });
+                trackedHeroUrlsRef.current.add(url);
                 addedSlides.push({
                     id: createSlideId(),
                     src: url,
@@ -171,7 +183,16 @@ export default function HeroPhotosAdmin() {
 
         setReplacingId(targetId);
         try {
-            const { url } = await uploadFileToR2(file, { folder: "Hero" });
+            const compressed = await compressImageToWebP(file, {
+                maxWidth: 1920,
+                maxHeight: 1920,
+                quality: 0.85,
+            });
+            const { url } = await uploadFileToR2(compressed.blob, {
+                folder: "Hero",
+                fileName: compressed.fileName,
+            });
+            trackedHeroUrlsRef.current.add(url);
             setSlides((prev) =>
                 prev.map((slide) =>
                     slide.id === targetId
@@ -257,6 +278,16 @@ export default function HeroPhotosAdmin() {
                 },
                 { merge: true }
             );
+
+            const activeUrls = new Set(cleanedSlides.map((s) => s.src));
+            const removedHeroUrls = Array.from(trackedHeroUrlsRef.current).filter(
+                (url) => !activeUrls.has(url)
+            );
+            trackedHeroUrlsRef.current = activeUrls;
+            if (removedHeroUrls.length > 0) {
+                void deleteR2Media(removedHeroUrls, { allowedPrefixes: ["Hero/"] });
+            }
+
             setSlides(cleanedSlides);
             setUsingDefaults(false);
             toast.success("Hero photos saved! Homepage updated live.");

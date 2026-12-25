@@ -266,7 +266,7 @@ export default function ProjectDetailsPage() {
                                             className="bg-white rounded-[22px] shadow-lg p-8"
                                         >
                                             <p className="font-poppins text-[#707070] text-[15px] leading-[22.5px] mb-4">
-                                                "{testimonial.quote}"
+                                                &ldquo;{testimonial.quote}&rdquo;
                                             </p>
                                             <p className="font-poppins font-medium text-sm text-black">
                                                 - {testimonial.author}

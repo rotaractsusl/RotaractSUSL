@@ -14,7 +14,12 @@ import {
     query,
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
-import { convertPdfToImages, dataUrlToBlob, isValidPdfUrlCandidate } from "@/lib/pdfToImages";
+import {
+    convertPdfToImages,
+    dataUrlToBlob,
+    compressImageToWebP,
+    isValidPdfUrlCandidate,
+} from "@/lib/pdfToImages";
 import {
     BookOpen,
     Upload,
@@ -36,7 +41,7 @@ import { createPortal } from "react-dom";
 import Link from "next/link";
 import { toast } from "sonner";
 import { confirmToast } from "@/lib/confirmToast";
-import { uploadFileToR2 } from "@/lib/mediaUrl";
+import { uploadFileToR2, deleteR2Media } from "@/lib/mediaUrl";
 
 export default function MagazineManagement() {
     // Data States
@@ -173,10 +178,11 @@ export default function MagazineManagement() {
                 batch.map(async (dataUrl, batchIdx) => {
                     const pageIndex = i + batchIdx;
                     const blob = dataUrlToBlob(dataUrl);
+                    const ext = blob.type === "image/webp" ? "webp" : "jpg";
                     const url = await uploadImageToR2(
                         blob,
                         `Magazines/Pages/${issueSlug}`,
-                        `page-${String(pageIndex + 1).padStart(3, "0")}.jpg`
+                        `page-${String(pageIndex + 1).padStart(3, "0")}.${ext}`
                     );
                     uploadedUrls[pageIndex] = url;
                     completed++;
@@ -254,7 +260,7 @@ export default function MagazineManagement() {
                 setUploadMessage("Rendering PDF pages for 3D viewer...");
                 const rendered = await convertPdfToImages(selectedPdfFile, {
                     maxHeight: 1650,
-                    quality: 0.86,
+                    quality: 0.85,
                     onProgress: (info) => {
                         setUploadProgress(Math.round((info.current / info.total) * 38));
                         setUploadMessage(
@@ -273,12 +279,15 @@ export default function MagazineManagement() {
 
                 if (!selectedCoverFile && !editingId && rendered.pages.length > 0) {
                     setUploadProgress(82);
-                    setUploadMessage("Uploading cover image...");
-                    const coverBlob = dataUrlToBlob(rendered.pages[0]);
+                    setUploadMessage("Compressing & uploading cover image...");
+                    const compressedCover = await compressImageToWebP(
+                        dataUrlToBlob(rendered.pages[0]),
+                        { maxWidth: 1200, quality: 0.84 }
+                    );
                     coverUrl = await uploadImageToR2(
-                        coverBlob,
+                        compressedCover.blob,
                         "Magazines/Covers",
-                        `${issueSlug}.jpg`
+                        `${issueSlug}.${compressedCover.extension}`
                     );
                 }
 
@@ -298,11 +307,19 @@ export default function MagazineManagement() {
                 }
             }
 
-            // 3. Upload custom cover image if selected
+            // 3. Compress & upload custom cover image if selected
             if (selectedCoverFile) {
                 setUploadProgress(94);
-                setUploadMessage("Uploading cover image...");
-                coverUrl = await uploadImageToR2(selectedCoverFile, "Magazines/Covers");
+                setUploadMessage("Compressing & uploading cover image...");
+                const compressedCover = await compressImageToWebP(selectedCoverFile, {
+                    maxWidth: 1200,
+                    quality: 0.84,
+                });
+                coverUrl = await uploadImageToR2(
+                    compressedCover.blob,
+                    "Magazines/Covers",
+                    `${issueSlug}.${compressedCover.extension}`
+                );
             }
 
             setUploadProgress(99);
@@ -430,9 +447,21 @@ export default function MagazineManagement() {
             }))
         )
             return;
+        const targetMag = magazines.find((m) => m.id === id);
         try {
             await deleteDoc(doc(db, "magazines", id));
             setMagazines((prev) => prev.filter((m) => m.id !== id));
+
+            if (targetMag) {
+                const mediaToDelete = [
+                    targetMag.coverUrl,
+                    targetMag.pdfUrl,
+                    targetMag.pdfKey,
+                    ...(Array.isArray(targetMag.pages) ? targetMag.pages : []),
+                ];
+                void deleteR2Media(mediaToDelete, { allowedPrefixes: ["Magazines/"] });
+            }
+
             toast.success("Magazine deleted.");
         } catch (error) {
             console.error("Error deleting:", error);

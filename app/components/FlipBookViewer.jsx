@@ -187,6 +187,7 @@ export default function FlipBookViewer({
     const stageRef = useRef(null);
     const bookMountRef = useRef(null);
     const flipInstanceRef = useRef(null);
+    const pageImagesRef = useRef([]);
     const audioCtxRef = useRef(null);
     const currentPageRef = useRef(0);
     const soundEnabledRef = useRef(true);
@@ -255,16 +256,27 @@ export default function FlipBookViewer({
         return () => document.removeEventListener("mousedown", handleClickOutside);
     }, [showMoreMenu]);
 
-    // Preload adjacent pages for smooth, zero-flash page turns
+    // Hydrate only the visible spread + nearby buffer pages on demand
+    const hydratePageWindow = useCallback(
+        (centerIdx) => {
+            const imgs = pageImagesRef.current;
+            if (!pages.length || !imgs.length) return;
+            const start = Math.max(0, centerIdx - 2);
+            const end = Math.min(pages.length - 1, centerIdx + 4);
+            for (let i = start; i <= end; i++) {
+                const img = imgs[i];
+                if (img && !img.hasAttribute("src")) {
+                    img.loading = "eager";
+                    img.src = pages[i];
+                }
+            }
+        },
+        [pages]
+    );
+
     useEffect(() => {
-        if (!pages.length) return;
-        const start = Math.max(0, currentPage - 2);
-        const end = Math.min(pages.length - 1, currentPage + 4);
-        for (let i = start; i <= end; i++) {
-            const preloadImg = new window.Image();
-            preloadImg.src = pages[i];
-        }
-    }, [currentPage, pages]);
+        hydratePageWindow(currentPage);
+    }, [currentPage, hydratePageWindow]);
 
     // Determine 2-page spread vs 1-page view
     const isSpreadMode = useMemo(() => {
@@ -360,10 +372,16 @@ export default function FlipBookViewer({
             bookEl.className = "flipbook-instance select-none";
             host.appendChild(bookEl);
 
+            const startPageIndex = Math.min(currentPageRef.current, pages.length - 1);
+            const initialWindowStart = Math.max(0, startPageIndex - 2);
+            const initialWindowEnd = Math.min(pages.length - 1, startPageIndex + 4);
+            const createdImages = new Array(pages.length);
+
             const pageElements = pages.map((pageSrc, idx) => {
                 const isFrontCover = idx === 0;
                 const isBackCover = idx === pages.length - 1 && pages.length > 1;
                 const isHardCover = isSpreadMode && (isFrontCover || isBackCover);
+                const shouldLoadNow = idx >= initialWindowStart && idx <= initialWindowEnd;
 
                 const itemEl = document.createElement("div");
                 itemEl.className = "stf__item overflow-hidden bg-white";
@@ -372,14 +390,19 @@ export default function FlipBookViewer({
                 const inner = document.createElement("div");
                 inner.className = "relative w-full h-full bg-white select-none overflow-hidden";
 
-                // Clean edge-to-edge magazine page artwork (no overlapping badges)
+                // Clean edge-to-edge magazine page artwork (hydrated on demand around current spread)
                 const img = document.createElement("img");
-                img.src = pageSrc;
                 img.alt = `${title} - Page ${idx + 1}`;
                 img.draggable = false;
-                img.loading = idx < 4 ? "eager" : "lazy";
+                img.decoding = "async";
+                img.loading = shouldLoadNow ? "eager" : "lazy";
+                img.dataset.src = pageSrc;
+                if (shouldLoadNow) {
+                    img.src = pageSrc;
+                }
                 img.className =
                     "w-full h-full object-contain bg-white pointer-events-none select-none";
+                createdImages[idx] = img;
                 inner.appendChild(img);
 
                 // Soft printed spine curvature & gutter shading
@@ -400,7 +423,7 @@ export default function FlipBookViewer({
                 return itemEl;
             });
 
-            const startPageIndex = Math.min(currentPageRef.current, pages.length - 1);
+            pageImagesRef.current = createdImages;
 
             instance = new PageFlip(bookEl, {
                 width: dims.pageWidth,
@@ -428,6 +451,7 @@ export default function FlipBookViewer({
 
             instance.on("flip", (e) => {
                 const newPage = typeof e.data === "number" ? e.data : 0;
+                hydratePageWindow(newPage);
                 setCurrentPage(newPage);
                 setShowCornerHint(false);
                 if (soundEnabledRef.current) {
@@ -442,6 +466,7 @@ export default function FlipBookViewer({
 
         return () => {
             isCancelled = true;
+            pageImagesRef.current = [];
             if (instance) {
                 try {
                     instance.destroy();
@@ -450,25 +475,28 @@ export default function FlipBookViewer({
                 }
             }
         };
-    }, [pages, dims.pageWidth, dims.pageHeight, isSpreadMode, title]);
+    }, [pages, dims.pageWidth, dims.pageHeight, isSpreadMode, title, hydratePageWindow]);
 
     // Navigation helpers
     const flipPrev = useCallback(() => {
         if (!flipInstanceRef.current) return;
+        hydratePageWindow(Math.max(0, currentPageRef.current - 2));
         setShowCornerHint(false);
         flipInstanceRef.current.flipPrev();
-    }, []);
+    }, [hydratePageWindow]);
 
     const flipNext = useCallback(() => {
         if (!flipInstanceRef.current) return;
+        hydratePageWindow(Math.min(totalPages - 1, currentPageRef.current + 2));
         setShowCornerHint(false);
         flipInstanceRef.current.flipNext();
-    }, []);
+    }, [hydratePageWindow, totalPages]);
 
     const goToPage = useCallback(
         (pageIdx) => {
             if (!flipInstanceRef.current) return;
             const clamped = Math.max(0, Math.min(totalPages - 1, pageIdx));
+            hydratePageWindow(clamped);
             setShowCornerHint(false);
             try {
                 flipInstanceRef.current.flip(clamped);
@@ -477,7 +505,7 @@ export default function FlipBookViewer({
                 setCurrentPage(clamped);
             }
         },
-        [totalPages]
+        [totalPages, hydratePageWindow]
     );
 
     // Auto-flip slideshow
@@ -713,7 +741,7 @@ export default function FlipBookViewer({
         return 0;
     }, [isSpreadMode, totalPages, isFrontCoverClosed, isBackCoverClosed, dims.pageWidth]);
 
-    const handleDownloadPdf = async () => {
+    const handleDownloadPdf = () => {
         if (!pdfUrl || downloadingPdf) return;
         const safeName =
             (title || "Rotaract-SUSL-Magazine")
@@ -722,31 +750,31 @@ export default function FlipBookViewer({
                 .replace(/\s+/g, "-") || "Rotaract-SUSL-Magazine";
         const fileName = safeName.toLowerCase().endsWith(".pdf") ? safeName : `${safeName}.pdf`;
 
+        const isManagedR2Pdf =
+            pdfUrl.includes("/Magazines/PDFs/") && pdfUrl.toLowerCase().split("?")[0].endsWith(".pdf");
+
+        setDownloadingPdf(true);
         try {
-            setDownloadingPdf(true);
-            const toastId = toast.loading(`Downloading ${fileName}...`);
-            const res = await fetch(pdfUrl);
-            if (!res.ok) throw new Error(`HTTP ${res.status}`);
-            const blob = await res.blob();
-            const pdfBlob =
-                blob.type === "application/pdf"
-                    ? blob
-                    : new Blob([blob], { type: "application/pdf" });
-            const objectUrl = URL.createObjectURL(pdfBlob);
-            const link = document.createElement("a");
-            link.href = objectUrl;
-            link.download = fileName;
-            document.body.appendChild(link);
-            link.click();
-            document.body.removeChild(link);
-            setTimeout(() => URL.revokeObjectURL(objectUrl), 1500);
-            toast.success("Magazine PDF downloaded!", { id: toastId });
+            if (isManagedR2Pdf) {
+                // Stream directly from Cloudflare R2 via Content-Disposition: attachment
+                const downloadUrl = `/api/magazine-download?url=${encodeURIComponent(
+                    pdfUrl
+                )}&name=${encodeURIComponent(fileName)}`;
+                const link = document.createElement("a");
+                link.href = downloadUrl;
+                link.download = fileName;
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+                toast.success(`Downloading ${fileName}...`);
+            } else {
+                window.open(pdfUrl, "_blank", "noopener,noreferrer");
+            }
         } catch (err) {
             console.error("Direct PDF download failed, opening in new tab:", err);
-            toast.dismiss();
             window.open(pdfUrl, "_blank", "noopener,noreferrer");
         } finally {
-            setDownloadingPdf(false);
+            setTimeout(() => setDownloadingPdf(false), 1200);
         }
     };
 
@@ -1528,9 +1556,10 @@ export default function FlipBookViewer({
                                                 style={{ aspectRatio: safeRatio }}
                                             >
                                                 <img
+                                                    loading="lazy"
+                                                    decoding="async"
                                                     src={thumbSrc}
                                                     alt={`Page ${idx + 1}`}
-                                                    loading="lazy"
                                                     className="w-full h-full object-cover"
                                                 />
                                             </div>

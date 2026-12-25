@@ -41,7 +41,8 @@ import { motion, AnimatePresence } from "framer-motion";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { confirmToast } from "@/lib/confirmToast";
-import { uploadFileToR2 } from "@/lib/mediaUrl";
+import { uploadFileToR2, deleteR2Media } from "@/lib/mediaUrl";
+import { compressImageToWebP } from "@/lib/imageCompression";
 
 const MODAL_TABS = [
     { id: "overview", label: "Overview", icon: LayoutGrid },
@@ -172,7 +173,7 @@ function EventHandlingContent() {
         }
     };
 
-    // Upload files to Cloudflare R2 in parallel batches
+    // Compress & upload files to Cloudflare R2 in parallel batches
     const uploadFilesInBatches = async (files, folderName, onProgress, concurrency = 4) => {
         const urls = new Array(files.length);
         let done = 0;
@@ -181,8 +182,14 @@ function EventHandlingContent() {
             const batch = files.slice(i, i + concurrency);
             await Promise.all(
                 batch.map(async (file, batchIdx) => {
-                    const { url } = await uploadFileToR2(file, {
+                    const compressed = await compressImageToWebP(file, {
+                        maxWidth: 1920,
+                        maxHeight: 1920,
+                        quality: 0.84,
+                    });
+                    const { url } = await uploadFileToR2(compressed.blob, {
                         folder: `Projects/${folderName}`,
+                        fileName: compressed.fileName,
                     });
                     urls[i + batchIdx] = url;
                     done += 1;
@@ -364,9 +371,15 @@ function EventHandlingContent() {
             // 1. Cover Image
             let imageUrl = formData.imageUrl.trim();
             if (selectedCoverFile) {
-                setUploadMessage("Uploading cover image...");
-                const { url } = await uploadFileToR2(selectedCoverFile, {
+                setUploadMessage("Optimizing & uploading cover image...");
+                const compressedCover = await compressImageToWebP(selectedCoverFile, {
+                    maxWidth: 1600,
+                    maxHeight: 1600,
+                    quality: 0.85,
+                });
+                const { url } = await uploadFileToR2(compressedCover.blob, {
                     folder: `Projects/${folderName}`,
+                    fileName: compressedCover.fileName,
                 });
                 imageUrl = url;
             }
@@ -478,6 +491,7 @@ function EventHandlingContent() {
         ) {
             return;
         }
+        const targetEvent = events.find((e) => e.id === id);
         setDeletingEventId(id);
         try {
             await deleteDoc(doc(db, "events", id));
@@ -489,6 +503,19 @@ function EventHandlingContent() {
                 happening: nextEvents.filter((e) => e.status === "happening now").length,
                 completed: nextEvents.filter((e) => e.status === "completed").length,
             });
+
+            if (targetEvent) {
+                const galleryUrls = Array.isArray(targetEvent.galleryImages)
+                    ? targetEvent.galleryImages.map((item) =>
+                          typeof item === "string" ? item : item?.url
+                      )
+                    : [];
+                void deleteR2Media(
+                    [targetEvent.imageUrl, targetEvent.image, ...galleryUrls],
+                    { allowedPrefixes: ["Projects/", "Gallery/"] }
+                );
+            }
+
             toast.success("Event deleted successfully.");
         } catch (error) {
             console.error("Error deleting:", error);

@@ -96,3 +96,65 @@ export async function uploadFileToR2(
     key: presignData.key,
   };
 }
+
+/**
+ * Deletes one or more Cloudflare R2 media objects via the authenticated admin endpoint.
+ * Silently skips non-R2 URLs and never throws so Firestore deletes remain resilient.
+ */
+export async function deleteR2Media(
+  urlsOrKeys: Array<string | null | undefined>,
+  options?: { allowedPrefixes?: string[] }
+): Promise<{ deletedCount: number; failedCount: number }> {
+  const candidates = Array.from(
+    new Set(
+      (urlsOrKeys || [])
+        .filter((u): u is string => typeof u === "string" && u.trim().length > 0)
+        .map((u) => u.trim())
+    )
+  );
+  if (candidates.length === 0) {
+    return { deletedCount: 0, failedCount: 0 };
+  }
+
+  try {
+    const { auth } = await import("@/lib/firebase");
+    const token = await auth.currentUser?.getIdToken();
+    if (!token) {
+      console.warn("Skipping R2 cleanup: no signed-in Firebase user token available.");
+      return { deletedCount: 0, failedCount: 0 };
+    }
+
+    let deletedCount = 0;
+    let failedCount = 0;
+
+    // Send in batches of 400 to stay well under the API's 500-item per-request cap
+    for (let i = 0; i < candidates.length; i += 400) {
+      const chunk = candidates.slice(i, i + 400);
+      const res = await fetch("/api/admin/delete-media", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          urls: chunk,
+          ...(options?.allowedPrefixes ? { allowedPrefixes: options.allowedPrefixes } : {}),
+        }),
+      });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        console.warn("R2 media cleanup request failed:", res.status, errData?.error || "");
+        failedCount += chunk.length;
+        continue;
+      }
+      const data = await res.json().catch(() => ({}));
+      deletedCount += Number(data?.deletedCount || 0);
+      failedCount += Number(data?.failedCount || 0);
+    }
+
+    return { deletedCount, failedCount };
+  } catch (err) {
+    console.warn("R2 media cleanup failed:", err);
+    return { deletedCount: 0, failedCount: candidates.length };
+  }
+}

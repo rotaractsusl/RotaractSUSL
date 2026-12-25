@@ -14,7 +14,8 @@ import {
     Timestamp,
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
-import { uploadFileToR2 } from "@/lib/mediaUrl";
+import { uploadFileToR2, deleteR2Media } from "@/lib/mediaUrl";
+import { compressImageToWebP } from "@/lib/imageCompression";
 import { confirmToast } from "@/lib/confirmToast";
 import { toast } from "sonner";
 import {
@@ -269,9 +270,14 @@ export default function AdminGalleryCollections() {
                 const batchResults = await Promise.all(
                     batch.map(async (file) => {
                         try {
-                            const { url } = await uploadFileToR2(file, {
+                            const compressed = await compressImageToWebP(file, {
+                                maxWidth: 1920,
+                                maxHeight: 1920,
+                                quality: 0.84,
+                            });
+                            const { url } = await uploadFileToR2(compressed.blob, {
                                 folder,
-                                fileName: file.name,
+                                fileName: compressed.fileName,
                             });
                             return { url, caption: "" };
                         } catch (err) {
@@ -400,6 +406,13 @@ export default function AdminGalleryCollections() {
         try {
             await deleteDoc(doc(db, "gallery", col.id));
             setCollections((prev) => prev.filter((item) => item.id !== col.id));
+
+            const mediaToDelete = [
+                col.coverUrl,
+                ...(Array.isArray(col.images) ? col.images.map((img) => img?.url) : []),
+            ];
+            void deleteR2Media(mediaToDelete, { allowedPrefixes: ["Gallery/"] });
+
             toast.success("Collection deleted.");
         } catch (error) {
             console.error("Error deleting collection:", error);

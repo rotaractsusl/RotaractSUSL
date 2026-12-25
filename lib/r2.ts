@@ -2,6 +2,8 @@ import crypto from "crypto";
 import {
   S3Client,
   PutObjectCommand,
+  GetObjectCommand,
+  DeleteObjectsCommand,
   ListObjectsV2Command,
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
@@ -388,4 +390,141 @@ export async function listR2Images({
     size: item.size,
     lastModified: item.lastModified ? item.lastModified.toISOString() : null,
   }));
+}
+
+/**
+ * Extracts and validates an R2 object key from a full R2 public URL or bare key.
+ * Returns null if the URL does not belong to our R2 public host or falls outside allowed folders.
+ */
+export function extractR2Key(urlOrKey?: string | null): string | null {
+  if (!urlOrKey || typeof urlOrKey !== "string") return null;
+  const trimmed = urlOrKey.trim();
+  if (!trimmed) return null;
+
+  const { publicUrl } = getR2Config();
+  let rawKey = "";
+
+  if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+    try {
+      const target = new URL(trimmed);
+      const base = new URL(publicUrl);
+      if (target.origin.toLowerCase() !== base.origin.toLowerCase()) {
+        return null;
+      }
+      const basePath = base.pathname.replace(/\/+$/, "");
+      let pathname = target.pathname;
+      if (basePath && pathname.startsWith(`${basePath}/`)) {
+        pathname = pathname.slice(basePath.length);
+      }
+      rawKey = decodeURIComponent(pathname.replace(/^\/+/, ""));
+    } catch {
+      return null;
+    }
+  } else if (!trimmed.startsWith("/") && !trimmed.startsWith("data:") && !trimmed.startsWith("blob:")) {
+    rawKey = trimmed.replace(/^\/+/, "");
+  } else {
+    return null;
+  }
+
+  if (!rawKey || rawKey.includes("\\") || rawKey.includes("\0")) return null;
+  const segments = rawKey.split("/").filter(Boolean);
+  if (segments.length < 2 || segments.some((s) => s === "." || s === "..")) {
+    return null;
+  }
+
+  // Only allow objects under managed user-content folders (never SiteAssets or arbitrary roots)
+  const canonicalRoot = ALLOWED_ROOT_FOLDERS[segments[0].toLowerCase()];
+  if (!canonicalRoot || canonicalRoot !== segments[0]) {
+    return null;
+  }
+
+  return segments.join("/");
+}
+
+/**
+ * Creates a short-lived presigned GET URL that forces a native browser file download
+ * with Content-Disposition: attachment and a clean filename.
+ */
+export async function createPresignedDownloadUrl({
+  key,
+  fileName,
+  expiresIn = 300,
+}: {
+  key: string;
+  fileName?: string;
+  expiresIn?: number;
+}): Promise<string> {
+  const safeKey = extractR2Key(key);
+  if (!safeKey) {
+    throw new R2ValidationError("Invalid R2 object key.", 400);
+  }
+
+  const config = getR2Config();
+  const client = getR2Client();
+
+  const fallbackName = safeKey.split("/").pop() || "download.pdf";
+  const cleanFileName =
+    (fileName || fallbackName)
+      .replace(/["\\\r\n]/g, "")
+      .replace(/[^a-zA-Z0-9._ -]/g, "-")
+      .trim() || fallbackName;
+
+  const command = new GetObjectCommand({
+    Bucket: config.bucketName,
+    Key: safeKey,
+    ResponseContentDisposition: `attachment; filename="${cleanFileName}"`,
+  });
+
+  return await getSignedUrl(client, command, { expiresIn });
+}
+
+/**
+ * Deletes one or more managed R2 objects by full URL or object key.
+ * Silently ignores non-R2 URLs and safely skips protected roots like SiteAssets.
+ */
+export async function deleteR2Objects(
+  urlsOrKeys: Array<string | null | undefined>,
+  options?: { allowedPrefixes?: string[] }
+): Promise<{ deletedKeys: string[]; failedKeys: string[] }> {
+  const uniqueKeys = new Set<string>();
+  const prefixes = options?.allowedPrefixes?.map((p) => p.replace(/^\/+/, "")) || null;
+
+  for (const item of urlsOrKeys || []) {
+    const key = extractR2Key(item);
+    if (!key) continue;
+    if (prefixes && !prefixes.some((p) => key.startsWith(p))) continue;
+    uniqueKeys.add(key);
+  }
+
+  const keys = Array.from(uniqueKeys);
+  if (keys.length === 0) {
+    return { deletedKeys: [], failedKeys: [] };
+  }
+
+  const config = getR2Config();
+  const client = getR2Client();
+  const deletedKeys: string[] = [];
+  const failedKeys: string[] = [];
+
+  // S3/R2 DeleteObjects supports up to 1000 keys per call
+  for (let i = 0; i < keys.length; i += 1000) {
+    const chunk = keys.slice(i, i + 1000);
+    const res = await client.send(
+      new DeleteObjectsCommand({
+        Bucket: config.bucketName,
+        Delete: {
+          Objects: chunk.map((Key) => ({ Key })),
+          Quiet: false,
+        },
+      })
+    );
+    for (const d of res.Deleted || []) {
+      if (d.Key) deletedKeys.push(d.Key);
+    }
+    for (const e of res.Errors || []) {
+      if (e.Key) failedKeys.push(e.Key);
+    }
+  }
+
+  return { deletedKeys, failedKeys };
 }

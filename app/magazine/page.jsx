@@ -47,7 +47,7 @@ export default function MagazinePage() {
     const [downloadingId, setDownloadingId] = useState(null);
     const pendingScrollYRef = useRef(initialScrollY);
 
-    const handleDownloadMagazine = async (mag) => {
+    const handleDownloadMagazine = (mag) => {
         if (!mag?.pdfUrl || downloadingId) return;
         const safeName =
             (mag.title || 'Rotaract-SUSL-Magazine')
@@ -56,31 +56,31 @@ export default function MagazinePage() {
                 .replace(/\s+/g, '-') || 'Rotaract-SUSL-Magazine';
         const fileName = safeName.toLowerCase().endsWith('.pdf') ? safeName : `${safeName}.pdf`;
 
+        const isManagedR2Pdf =
+            mag.pdfUrl.includes('/Magazines/PDFs/') &&
+            mag.pdfUrl.toLowerCase().split('?')[0].endsWith('.pdf');
+
+        setDownloadingId(mag.id);
         try {
-            setDownloadingId(mag.id);
-            const toastId = toast.loading(`Downloading ${fileName}...`);
-            const res = await fetch(mag.pdfUrl);
-            if (!res.ok) throw new Error(`HTTP ${res.status}`);
-            const blob = await res.blob();
-            const pdfBlob =
-                blob.type === 'application/pdf'
-                    ? blob
-                    : new Blob([blob], { type: 'application/pdf' });
-            const objectUrl = URL.createObjectURL(pdfBlob);
-            const link = document.createElement('a');
-            link.href = objectUrl;
-            link.download = fileName;
-            document.body.appendChild(link);
-            link.click();
-            document.body.removeChild(link);
-            setTimeout(() => URL.revokeObjectURL(objectUrl), 1500);
-            toast.success('Magazine PDF downloaded!', { id: toastId });
+            if (isManagedR2Pdf) {
+                const downloadUrl = `/api/magazine-download?url=${encodeURIComponent(
+                    mag.pdfUrl
+                )}&name=${encodeURIComponent(fileName)}`;
+                const link = document.createElement('a');
+                link.href = downloadUrl;
+                link.download = fileName;
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+                toast.success(`Downloading ${fileName}...`);
+            } else {
+                window.open(mag.pdfUrl, '_blank', 'noopener,noreferrer');
+            }
         } catch (err) {
             console.error('Direct PDF download failed, opening in new tab:', err);
-            toast.dismiss();
             window.open(mag.pdfUrl, '_blank', 'noopener,noreferrer');
         } finally {
-            setDownloadingId(null);
+            setTimeout(() => setDownloadingId(null), 1200);
         }
     };
 
@@ -240,6 +240,8 @@ export default function MagazinePage() {
                                             </div>
                                         )}
                                         <img
+                                            loading="lazy"
+                                            decoding="async"
                                             src={mag.coverUrl || images.imgRectangle44}
                                             alt={mag.title}
                                             className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
